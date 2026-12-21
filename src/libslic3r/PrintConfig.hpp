@@ -749,6 +749,8 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionPercent,              bridge_density))
     ((ConfigOptionBool,                 over_bridge_perpendicular))
     ((ConfigOptionBool,                 arc_overhangs))
+    ((ConfigOptionFloat,                arc_overhangs_speed))
+    ((ConfigOptionFloat,                arc_overhangs_next_layer_speed))
     ((ConfigOptionEnum<InfillPattern>,  top_fill_pattern))
     ((ConfigOptionEnum<InfillPattern>,  bottom_fill_pattern))
     ((ConfigOptionFloatOrPercent,       external_perimeter_extrusion_width))

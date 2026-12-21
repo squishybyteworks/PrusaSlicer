@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <sstream>
+
 #include <libslic3r/BridgeDetector.hpp>
 #include <libslic3r/ClipperUtils.hpp>
 #include <libslic3r/ExtrusionEntityCollection.hpp>
@@ -208,4 +210,155 @@ TEST_CASE("Turning arc overhangs on re-slices an already sliced print", "[ArcOve
     print.apply(model, config);
     print.process();
     REQUIRE(count_arc_collections(print) == 0);
+}
+
+namespace {
+
+// Calls fn(path) for every ExtrusionPath inside ee.
+template<typename Fn> void for_each_path(const ExtrusionEntity &ee, Fn &&fn)
+{
+    if (auto *coll = dynamic_cast<const ExtrusionEntityCollection *>(&ee)) {
+        for (const ExtrusionEntity *child : coll->entities)
+            for_each_path(*child, fn);
+    } else if (auto *loop = dynamic_cast<const ExtrusionLoop *>(&ee)) {
+        for (const ExtrusionPath &p : loop->paths)
+            fn(p);
+    } else if (auto *mp = dynamic_cast<const ExtrusionMultiPath *>(&ee)) {
+        for (const ExtrusionPath &p : mp->paths)
+            fn(p);
+    } else if (auto *path = dynamic_cast<const ExtrusionPath *>(&ee))
+        fn(*path);
+}
+
+double length_inside(const Polylines &pls, const ExPolygons &area)
+{
+    double len = 0.;
+    for (const Polyline &pl : intersection_pl(pls, area))
+        len += unscaled(pl.length());
+    return len;
+}
+
+TriangleMesh shelf_mesh()
+{
+    // A 5 mm wall, 20 mm tall, with a 15 mm shelf sticking out at the top (3 mm thick).
+    TriangleMesh wall(its_make_cube(5., 30., 20.));
+    TriangleMesh shelf(its_make_cube(17., 30., 3.));
+    shelf.translate(3.f, 0.f, 20.f);
+    wall.merge(shelf);
+    return wall;
+}
+
+DynamicPrintConfig shelf_config(bool arc_overhangs)
+{
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    config.set_deserialize_strict({
+        { "arc_overhangs",                  arc_overhangs ? "1" : "0" },
+        { "arc_overhangs_speed",            4 },
+        { "arc_overhangs_next_layer_speed", 12 },
+        { "layer_height",                   0.2 },
+        { "first_layer_height",             0.2 },
+        { "perimeters",                     2 },
+        { "fill_density",                   "20%" },
+        { "bridge_speed",                   60 },
+        { "perimeter_speed",                80 },
+        { "external_perimeter_speed",       50 },
+        { "solid_infill_speed",             80 },
+        { "gcode_comments",                 1 },
+    });
+    return config;
+}
+
+// First layer of the shelf: the first layer whose slice reaches past the wall.
+size_t shelf_layer_index(const PrintObject &object)
+{
+    for (size_t i = 1; i < object.layers().size(); ++ i)
+        if (area(object.layers()[i]->lslices) > 1.5 * area(object.layers()[i - 1]->lslices))
+            return i;
+    return 0;
+}
+
+Polylines perimeter_polylines(const Layer &layer)
+{
+    Polylines out;
+    for (const LayerRegion *layerm : layer.regions())
+        layerm->perimeters().collect_polylines(out);
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("Arc overhang layer: arcs replace the perimeters over air", "[ArcOverhangs]")
+{
+    const TriangleMesh mesh = shelf_mesh();
+    Print print;
+    Model model;
+    DynamicPrintConfig config = shelf_config(true);
+    Test::init_print({ mesh }, print, model, config);
+    print.process();
+    const PrintObject &object = *print.objects().front();
+    const size_t idx = shelf_layer_index(object);
+    REQUIRE(idx > 0);
+    const Layer &layer = *object.layers()[idx];
+    const ExPolygons over_air = shrink_ex(diff_ex(layer.lslices, layer.lower_layer->lslices), scaled<float>(0.1));
+    REQUIRE(! over_air.empty());
+
+    const double perimeters_with_arcs = length_inside(perimeter_polylines(layer), over_air);
+    INFO("perimeter length over air with arcs: " << perimeters_with_arcs << " mm");
+    CHECK(perimeters_with_arcs < 0.5);
+
+    // The arcs reach out under where the perimeters were: past the fill area, up to the edge of the slice.
+    Polylines arcs, flagged_above;
+    for (const LayerRegion *layerm : layer.regions())
+        for (const ExtrusionEntity *ee : layerm->fills())
+            for_each_path(*ee, [&arcs](const ExtrusionPath &p) { if (p.attributes().arc_overhang) arcs.push_back(p.polyline); });
+    REQUIRE(! arcs.empty());
+    ExPolygons fill_area;
+    for (const LayerRegion *layerm : layer.regions())
+        append(fill_area, layerm->fill_expolygons());
+    CHECK(length_inside(arcs, diff_ex(over_air, offset_ex(fill_area, scaled<float>(0.3)))) > 10.);
+
+    // The layer above is marked over the arcs, and only there.
+    const Layer &above = *object.layers()[idx + 1];
+    double flagged = 0., unflagged = 0.;
+    auto count = [&](const ExtrusionPath &p) { (p.attributes().over_arc_overhang ? flagged : unflagged) += unscaled(p.polyline.length()); };
+    for (const LayerRegion *layerm : above.regions()) {
+        for (const ExtrusionEntity *ee : layerm->perimeters())
+            for_each_path(*ee, count);
+        for (const ExtrusionEntity *ee : layerm->fills())
+            for_each_path(*ee, count);
+    }
+    INFO("layer above: " << flagged << " mm over the arcs, " << unflagged << " mm elsewhere");
+    CHECK(flagged > 100.);
+    CHECK(unflagged > 10.);
+
+    // Turning arcs off on the sliced print brings the perimeters back.
+    config.set_deserialize_strict({ { "arc_overhangs", "0" } });
+    print.apply(model, config);
+    print.process();
+    const Layer &layer_off = *print.objects().front()->layers()[idx];
+    const double perimeters_without_arcs = length_inside(perimeter_polylines(layer_off), over_air);
+    INFO("perimeter length over air without arcs: " << perimeters_without_arcs << " mm");
+    CHECK(perimeters_without_arcs > 50.);
+    for (const LayerRegion *layerm : print.objects().front()->layers()[idx + 1]->regions())
+        for (const ExtrusionEntity *ee : layerm->perimeters())
+            for_each_path(*ee, [](const ExtrusionPath &p) { CHECK(! p.attributes().over_arc_overhang); });
+}
+
+TEST_CASE("Arc overhang speeds in the G-code", "[ArcOverhangs]")
+{
+    const std::string gcode = Test::slice({ shelf_mesh() }, shelf_config(true));
+    // Arcs at arc_overhangs_speed (4 mm/s = F240), the layer above them at most 12 mm/s (F720).
+    bool arcs_at_f240 = false, above_at_f720 = false;
+    std::string type;
+    std::istringstream in(gcode);
+    for (std::string line; std::getline(in, line);) {
+        if (line.rfind(";TYPE:", 0) == 0)
+            type = line.substr(6);
+        if (line.rfind("G1 F240", 0) == 0 && type == "Bridge infill")
+            arcs_at_f240 = true;
+        if (line.rfind("G1 F720", 0) == 0 && (type == "Perimeter" || type == "External perimeter" || type == "Solid infill" || type == "Infill over bridge"))
+            above_at_f720 = true;
+    }
+    CHECK(arcs_at_f240);
+    CHECK(above_at_f720);
 }

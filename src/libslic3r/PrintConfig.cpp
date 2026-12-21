@@ -782,6 +782,27 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionFloat(60));
 
+    def = this->add("arc_overhangs_speed", coFloat);
+    def->label = L("Arc overhangs");
+    def->category = L("Speed");
+    def->tooltip = L("Speed for printing the arcs of arc overhangs. Each arc hangs half in the air on the arc "
+                     "before it, so it needs to be printed slowly: 3 - 8 mm/s. Set to zero to use the bridge speed.");
+    def->sidetext = L("mm/s");
+    def->min = 0;
+    def->mode = comExpert;
+    def->set_default_value(new ConfigOptionFloat(5));
+
+    def = this->add("arc_overhangs_next_layer_speed", coFloat);
+    def->label = L("Layer above arc overhangs");
+    def->category = L("Speed");
+    def->tooltip = L("Highest speed for everything printed directly on top of arc overhangs (perimeters, solid infill, "
+                     "gap fill), so the next layer does not pull the arcs loose. Only the parts over the arcs are "
+                     "slowed down. Set to zero to print them at their usual speeds.");
+    def->sidetext = L("mm/s");
+    def->min = 0;
+    def->mode = comExpert;
+    def->set_default_value(new ConfigOptionFloat(10));
+
     def = this->add("over_bridge_speed", coFloatOrPercent);
     // TRN: Label for speed used to print infill above bridges.
     def->label = L("Over bridges");

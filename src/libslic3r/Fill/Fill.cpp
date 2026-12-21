@@ -151,6 +151,215 @@ struct SurfaceFill {
 	SurfaceFillParams	params;
 };
 
+// ------------------------------------------------------------------------------------------------------------------
+// Arc overhangs: the layer with the arcs, and the layer above it.
+
+// How far the perimeters reach out from the fill area, with some margin.
+static coord_t arc_overhang_perimeter_band(const LayerRegion &layerm, coord_t width)
+{
+    const int num_perimeters = std::max(0, int(layerm.region().config().perimeters.value));
+    return layerm.flow(frExternalPerimeter).scaled_width() +
+        coord_t(std::max(0, num_perimeters - 1)) * layerm.flow(frPerimeter).scaled_spacing() + 2 * width;
+}
+
+// The slice over air around a one-sided bridge: what the arcs fill on its layer (bridge plus perimeters over air).
+static ExPolygons arc_overhang_over_air(const Layer &layer, const LayerRegion &layerm, const ExPolygons &bridge, coord_t width)
+{
+    return diff_ex(intersection_ex(layer.lslices, expand(bridge, float(arc_overhang_perimeter_band(layerm, width)))),
+                   layer.lower_layer->lslices);
+}
+
+// Everything printed as arcs on `layer`. The layer above prints slowly over it (arc_overhangs_next_layer_speed).
+static ExPolygons arc_overhang_area(const Layer &layer)
+{
+    if (layer.lower_layer == nullptr)
+        return {};
+    ExPolygons out;
+    for (const LayerRegion *layerm : layer.regions()) {
+        if (! layerm->region().config().arc_overhangs.value)
+            continue;
+        const coord_t width = layerm->bridging_flow(frInfill).scaled_width();
+        for (const Surface &surface : layerm->fill_surfaces())
+            if (surface.surface_type == stBottomBridge && surface.arc_overhang) {
+                append(out, arc_overhang_over_air(layer, *layerm, ExPolygons{ surface.expolygon }, width));
+                out.emplace_back(surface.expolygon);
+            }
+    }
+    return out.empty() ? out : union_ex(out);
+}
+
+// Position of point p along polyline pl (length from its start to the projection of p).
+static double length_along(const Polyline &pl, const Point &p)
+{
+    double best_d2 = std::numeric_limits<double>::max(), best = 0., acc = 0.;
+    for (size_t i = 1; i < pl.points.size(); ++ i) {
+        const Vec2d a = pl.points[i - 1].cast<double>(), b = pl.points[i].cast<double>(), v = b - a;
+        const double l2 = v.squaredNorm();
+        const double t  = l2 > 0. ? std::clamp((p.cast<double>() - a).dot(v) / l2, 0., 1.) : 0.;
+        const double d2 = (a + t * v - p.cast<double>()).squaredNorm();
+        if (d2 < best_d2) {
+            best_d2 = d2;
+            best    = acc + t * std::sqrt(l2);
+        }
+        acc += std::sqrt(l2);
+    }
+    return best;
+}
+
+// Split a path into the pieces inside and outside `area`, in order along the path.
+static std::vector<std::pair<ExtrusionPath, bool>> split_path_by_area(const ExtrusionPath &path, const ExPolygons &area)
+{
+    std::vector<std::pair<double, std::pair<ExtrusionPath, bool>>> pieces;
+    auto add = [&](Polylines &&pls, bool inside) {
+        for (Polyline &pl : pls) {
+            if (pl.size() < 2)
+                continue;
+            double t0 = length_along(path.polyline, pl.first_point());
+            double t1 = length_along(path.polyline, pl.last_point());
+            if (t1 < t0) {
+                pl.reverse();
+                std::swap(t0, t1);
+            }
+            pieces.push_back({ t0, { ExtrusionPath(std::move(pl), path.attributes()), inside } });
+        }
+    };
+    add(intersection_pl(path.polyline, area), true);
+    add(diff_pl(path.polyline, area), false);
+    std::sort(pieces.begin(), pieces.end(), [](const auto &l, const auto &r) { return l.first < r.first; });
+    std::vector<std::pair<ExtrusionPath, bool>> out;
+    for (auto &p : pieces)
+        out.emplace_back(std::move(p.second));
+    return out;
+}
+
+static BoundingBox paths_extents(const ExtrusionPaths &paths)
+{
+    BoundingBox bb;
+    for (const ExtrusionPath &p : paths)
+        bb.merge(get_extents(p.polyline));
+    return bb;
+}
+
+// Remove the parts of an extrusion inside `cut` (perimeters and gap fill replaced by arcs). Loops that lose a part
+// become open paths; the remaining runs are appended to `out` in their original order.
+static void cut_extrusion(const ExtrusionEntity &ee, const ExPolygons &cut, const BoundingBox &cut_bbox, ExtrusionEntitiesPtr &out)
+{
+    if (auto *coll = dynamic_cast<const ExtrusionEntityCollection *>(&ee)) {
+        auto *nc = new ExtrusionEntityCollection();
+        nc->no_sort = coll->no_sort;
+        for (const ExtrusionEntity *child : coll->entities)
+            cut_extrusion(*child, cut, cut_bbox, nc->entities);
+        out.push_back(nc);
+        return;
+    }
+    ExtrusionPaths paths;
+    bool is_loop = false, oriented = false;
+    if (auto *loop = dynamic_cast<const ExtrusionLoop *>(&ee)) {
+        paths   = loop->paths;
+        is_loop = true;
+    } else if (auto *mp = dynamic_cast<const ExtrusionMultiPath *>(&ee))
+        paths = mp->paths;
+    else if (auto *path = dynamic_cast<const ExtrusionPath *>(&ee)) {
+        paths.push_back(*path);
+        oriented = dynamic_cast<const ExtrusionPathOriented *>(&ee) != nullptr;
+    } else {
+        out.push_back(ee.clone());
+        return;
+    }
+    if (paths.empty() || ! paths_extents(paths).overlap(cut_bbox)) {
+        out.push_back(ee.clone());
+        return;
+    }
+    // Runs of connected pieces that stay.
+    std::vector<ExtrusionPaths> runs;
+    bool changed = false;
+    bool open    = true; // the previous piece was removed: a kept piece starts a new run
+    for (const ExtrusionPath &path : paths)
+        for (auto &[piece, inside] : split_path_by_area(path, cut)) {
+            if (inside) {
+                changed = true;
+                open    = true;
+                continue;
+            }
+            if (open || runs.empty())
+                runs.emplace_back();
+            runs.back().emplace_back(std::move(piece));
+            open = false;
+        }
+    if (! changed) {
+        out.push_back(ee.clone());
+        return;
+    }
+    // A loop cut somewhere other than at its seam: the last run continues into the first one.
+    if (is_loop && runs.size() > 1 && runs.front().front().first_point() == paths.front().first_point() &&
+        runs.back().back().last_point() == paths.back().last_point()) {
+        append(runs.back(), std::move(runs.front()));
+        runs.erase(runs.begin());
+    }
+    const double min_length = scaled<double>(0.3);
+    for (ExtrusionPaths &run : runs) {
+        double len = 0.;
+        for (const ExtrusionPath &p : run)
+            len += p.length();
+        if (len < min_length)
+            continue;
+        if (run.size() == 1)
+            out.push_back(oriented ? new ExtrusionPathOriented(std::move(run.front().polyline), run.front().attributes()) :
+                                     new ExtrusionPath(std::move(run.front())));
+        else
+            out.push_back(new ExtrusionMultiPath(std::move(run)));
+    }
+}
+
+// Mark the parts of an extrusion inside `area` to be printed at arc_overhangs_next_layer_speed. Returns a new entity.
+static ExtrusionEntity *mark_over_arcs(const ExtrusionEntity &ee, const ExPolygons &area, const BoundingBox &area_bbox)
+{
+    auto mark_paths = [&area, &area_bbox](const ExtrusionPaths &paths) {
+        ExtrusionPaths out;
+        for (const ExtrusionPath &path : paths) {
+            if (! get_extents(path.polyline).overlap(area_bbox)) {
+                out.push_back(path);
+                continue;
+            }
+            for (auto &[piece, inside] : split_path_by_area(path, area)) {
+                if (inside) {
+                    ExtrusionAttributes attr = piece.attributes();
+                    attr.over_arc_overhang = true;
+                    out.emplace_back(std::move(piece.polyline), attr);
+                } else
+                    out.emplace_back(std::move(piece));
+            }
+        }
+        return out;
+    };
+    if (auto *coll = dynamic_cast<const ExtrusionEntityCollection *>(&ee)) {
+        auto *nc = new ExtrusionEntityCollection();
+        nc->no_sort = coll->no_sort;
+        for (const ExtrusionEntity *child : coll->entities)
+            nc->entities.push_back(mark_over_arcs(*child, area, area_bbox));
+        return nc;
+    }
+    if (auto *loop = dynamic_cast<const ExtrusionLoop *>(&ee)) {
+        ExtrusionPaths paths = mark_paths(loop->paths);
+        return paths.empty() ? ee.clone() : new ExtrusionLoop(std::move(paths), loop->loop_role());
+    }
+    if (auto *mp = dynamic_cast<const ExtrusionMultiPath *>(&ee)) {
+        ExtrusionPaths paths = mark_paths(mp->paths);
+        return paths.empty() ? ee.clone() : new ExtrusionMultiPath(std::move(paths));
+    }
+    if (auto *path = dynamic_cast<const ExtrusionPath *>(&ee)) {
+        ExtrusionPaths paths = mark_paths({ *path });
+        if (paths.size() == 1) {
+            if (dynamic_cast<const ExtrusionPathOriented *>(&ee) != nullptr)
+                return new ExtrusionPathOriented(std::move(paths.front().polyline), paths.front().attributes());
+            return new ExtrusionPath(std::move(paths.front()));
+        }
+        if (! paths.empty())
+            return new ExtrusionMultiPath(std::move(paths));
+    }
+    return ee.clone();
+}
+
 static inline bool fill_type_monotonic(InfillPattern pattern)
 {
 	return pattern == ipMonotonic || pattern == ipMonotonicLines;
@@ -490,6 +699,13 @@ void Layer::clear_fills()
 void Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive::Octree* support_fill_octree, FillLightning::Generator* lightning_generator)
 {
 	this->clear_fills();
+    // Start from the perimeters as generated: a previous run may have cut them for arc overhangs.
+    for (LayerRegion *layerm : m_regions)
+        if (layerm->m_perimeters_cut_by_arc_overhangs) {
+            layerm->m_perimeters = layerm->m_perimeters_before_arc_overhangs;
+            layerm->m_perimeters_before_arc_overhangs.clear();
+            layerm->m_perimeters_cut_by_arc_overhangs = false;
+        }
 
     std::vector<SurfaceFill>  surface_fills       = group_fills(*this);
     const Slic3r::BoundingBox bbox                = this->object()->bounding_box();
@@ -506,17 +722,37 @@ void Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
     // Arc overhangs: fill a bridge held on one side only with arcs growing out from the support
     // (ArcOverhang::generate()), the rest of it with ordinary bridge lines. Returns false if no arc fits,
     // then the caller fills the region the usual way.
-    auto make_arc_overhang_fill = [this](Fill &filler, Surface &surface, const Flow &flow, const ExtrusionRole role,
+    //
+    // On this layer the arcs replace the perimeters over air as well: perimeters printed before the arcs would hang
+    // in the air, and printed after them they would be extruded into the arcs. So the arcs run out to the edge of
+    // the slice, and the perimeters and gap fill over air near the shelf are cut away (arc_overhang_cut, below).
+    // The next layer's perimeters rest on the arcs.
+    Polygons arc_overhang_cut;
+    auto make_arc_overhang_fill = [this, &arc_overhang_cut](Fill &filler, Surface &surface, const Flow &flow, const ExtrusionRole role,
                                          const FillParams &fill_params, const ExPolygon &expoly, const uint32_t region_id) -> bool {
         const coord_t width = flow.scaled_width();
-        const ExPolygons supported = intersection_ex(this->lower_layer->lslices, expand(ExPolygons{ expoly }, float(2 * width)));
+        // The slice over air next to this bridge: the overhanging part of the bridge plus the perimeters around it.
+        const ExPolygons over_air = arc_overhang_over_air(*this, *m_regions[region_id], ExPolygons{ expoly }, width);
+        ExPolygons arc_regions = union_ex(ExPolygons{ expoly }, over_air);
         ArcOverhang::Params arc_params;
         arc_params.width          = width;
         arc_params.overlap        = 0.5;
         arc_params.segment_length = scaled<coord_t>(0.3);
-        ArcOverhang::Result arcs = ArcOverhang::generate(expoly, supported, arc_params);
+        ArcOverhang::Result arcs;
+        for (const ExPolygon &arc_region : arc_regions) {
+            if (intersection_ex(ExPolygons{ arc_region }, ExPolygons{ expoly }).empty())
+                continue;
+            const ExPolygons supported = intersection_ex(this->lower_layer->lslices, expand(ExPolygons{ arc_region }, float(2 * width)));
+            ArcOverhang::Result r = ArcOverhang::generate(arc_region, supported, arc_params);
+            append(arcs.arcs, std::move(r.arcs));
+            append(arcs.leftover, std::move(r.leftover));
+        }
         if (arcs.arcs.empty())
             return false;
+        // Ordinary bridge lines only inside the fill area; what the arcs don't reach in the perimeter band stays empty.
+        arcs.leftover = intersection_ex(arcs.leftover, ExPolygons{ expoly });
+        append(arc_overhang_cut, to_polygons(over_air));
+        const ExPolygons supported = intersection_ex(this->lower_layer->lslices, expand(ExPolygons{ expoly }, float(2 * width)));
 
         // Bridge lines for the rest: the part over the support goes first (the arcs start on it),
         // pieces of the overhang no arc reached go last (they lean on the arcs).
@@ -540,12 +776,14 @@ void Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
             }
         }
         const ExtrusionAttributes attributes{ role, ExtrusionFlow{ flow.mm3_per_mm(), flow.width(), flow.height() } };
+        ExtrusionAttributes arc_attributes = attributes;
+        arc_attributes.arc_overhang = true;
         LayerRegion &layerm = *m_regions[region_id];
         auto *eec = new ExtrusionEntityCollection();
         // The arcs must be printed in the order they were generated: each rests on the ones before.
         eec->no_sort = true;
         extrusion_entities_append_paths(eec->entities, chain_polylines(std::move(before)), attributes, false);
-        extrusion_entities_append_paths(eec->entities, std::move(arcs.arcs), attributes, false);
+        extrusion_entities_append_paths(eec->entities, std::move(arcs.arcs), arc_attributes, false);
         extrusion_entities_append_paths(eec->entities, chain_polylines(std::move(after)), attributes, false);
         const auto fill_begin = uint32_t(layerm.fills().size());
         layerm.m_fills.entities.push_back(eec);
@@ -682,6 +920,25 @@ void Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
 		}
     }
 
+    // Arc overhangs on this layer: the arcs replace the perimeters and gap fill over air around them.
+    const ExPolygons  arc_cut      = arc_overhang_cut.empty() ? ExPolygons{} : union_ex(arc_overhang_cut);
+    const BoundingBox arc_cut_bbox = get_extents(arc_cut);
+    if (! arc_cut.empty())
+        for (LayerRegion *layerm : m_regions) {
+            if (layerm->m_perimeters.empty())
+                continue;
+            layerm->m_perimeters_before_arc_overhangs = layerm->m_perimeters;
+            layerm->m_perimeters_cut_by_arc_overhangs = true;
+            for (ExtrusionEntity *&ee : layerm->m_perimeters.entities) {
+                ExtrusionEntitiesPtr cut;
+                cut_extrusion(*ee, arc_cut, arc_cut_bbox, cut);
+                // Perimeters are stored one collection per island: cut_extrusion() returns one collection for it.
+                assert(cut.size() == 1);
+                delete ee;
+                ee = cut.front();
+            }
+        }
+
 	for (LayerSlice &lslice : this->lslices_ex)
 		for (LayerIsland &island : lslice.islands) {
 			if (! island.thin_fills.empty()) {
@@ -692,7 +949,10 @@ void Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
 				layerm.m_fills.entities.push_back(&collection);
 				collection.entities.reserve(island.thin_fills.size());
 				for (uint32_t fill_id : island.thin_fills)
-					collection.entities.push_back(layerm.thin_fills().entities[fill_id]->clone());
+					if (arc_cut.empty())
+						collection.entities.push_back(layerm.thin_fills().entities[fill_id]->clone());
+					else
+						cut_extrusion(*layerm.thin_fills().entities[fill_id], arc_cut, arc_cut_bbox, collection.entities);
 	    		island.add_fill_range({ island.perimeters.region(), { uint32_t(layerm.m_fills.entities.size() - 1), uint32_t(layerm.m_fills.entities.size()) } });
 			}
 			// Sort the fills by region ID.
@@ -713,6 +973,29 @@ void Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
 				island.fills.erase(island.fills.begin() + k, island.fills.end());
 			}
 		}
+
+    // The layer above arc overhangs: whatever rests on the arcs (perimeters, solid infill, gap fill) is printed slowly.
+    if (const ExPolygons below = this->lower_layer != nullptr ? arc_overhang_area(*this->lower_layer) : ExPolygons{}; ! below.empty()) {
+        const BoundingBox below_bbox = get_extents(below);
+        for (LayerRegion *layerm : m_regions) {
+            for (ExtrusionEntity *&ee : layerm->m_fills.entities) {
+                ExtrusionEntity *marked = mark_over_arcs(*ee, below, below_bbox);
+                delete ee;
+                ee = marked;
+            }
+            if (! layerm->m_perimeters.empty()) {
+                if (! layerm->m_perimeters_cut_by_arc_overhangs) {
+                    layerm->m_perimeters_before_arc_overhangs = layerm->m_perimeters;
+                    layerm->m_perimeters_cut_by_arc_overhangs = true;
+                }
+                for (ExtrusionEntity *&ee : layerm->m_perimeters.entities) {
+                    ExtrusionEntity *marked = mark_over_arcs(*ee, below, below_bbox);
+                    delete ee;
+                    ee = marked;
+                }
+            }
+        }
+    }
 
 #ifndef NDEBUG
 	for (LayerRegion *layerm : m_regions)

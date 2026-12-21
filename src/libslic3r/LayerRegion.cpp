@@ -100,6 +100,8 @@ void LayerRegion::make_perimeters(
     std::vector<ExPolygonRange>                            &fill_expolygons_ranges)
 {
     m_perimeters.clear();
+    m_perimeters_before_arc_overhangs.clear();
+    m_perimeters_cut_by_arc_overhangs = false;
     m_thin_fills.clear();
 
     perimeter_and_gapfill_ranges.reserve(perimeter_and_gapfill_ranges.size() + slices.size());

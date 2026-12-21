@@ -3497,6 +3497,8 @@ std::string GCodeGenerator::_extrude(
         } else if (path_attr.role.is_bridge()) {
             assert(path_attr.role.is_perimeter() || path_attr.role == ExtrusionRole::BridgeInfill);
             speed = m_config.get_abs_value("bridge_speed");
+            if (path_attr.arc_overhang && m_config.arc_overhangs_speed.value > 0)
+                speed = m_config.arc_overhangs_speed.value;
         } else if (path_attr.role == ExtrusionRole::InternalInfill) {
             speed = m_config.get_abs_value("infill_speed");
         } else if (path_attr.role == ExtrusionRole::SolidInfill) {
@@ -3548,6 +3550,10 @@ std::string GCodeGenerator::_extrude(
     if (dynamic_print_and_fan_speeds.print_speed > -1) {
         speed = dynamic_print_and_fan_speeds.print_speed;
     }
+
+    // Resting on arc overhangs: slow, whatever the role or the dynamic overhang speed says.
+    if (path_attr.over_arc_overhang && m_config.arc_overhangs_next_layer_speed.value > 0)
+        speed = speed > 0 ? std::min(speed, m_config.arc_overhangs_next_layer_speed.value) : m_config.arc_overhangs_next_layer_speed.value;
 
     // cap speed with max_volumetric_speed anyway (even if user is not using autospeed)
     speed = cap_speed(speed, m_config, m_writer.extruder()->id(), path_attr);

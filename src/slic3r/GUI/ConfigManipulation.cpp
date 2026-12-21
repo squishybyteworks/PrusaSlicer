@@ -319,6 +319,8 @@ void ConfigManipulation::toggle_print_fff_options(DynamicPrintConfig* config)
     for (auto el : { "fill_angle", "bridge_angle", "infill_extrusion_width",
                     "infill_speed", "bridge_speed", "over_bridge_speed" })
         toggle_field(el, have_infill || has_solid_infill);
+    toggle_field("arc_overhangs_speed", (have_infill || has_solid_infill) && config->opt_bool("arc_overhangs"));
+    toggle_field("arc_overhangs_next_layer_speed", (have_infill || has_solid_infill) && config->opt_bool("arc_overhangs"));
 
     const bool has_ensure_vertical_shell_thickness = config->opt_enum<EnsureVerticalShellThickness>("ensure_vertical_shell_thickness") != EnsureVerticalShellThickness::Disabled;
     toggle_field("top_solid_min_thickness", !has_spiral_vase && has_top_solid_infill && has_ensure_vertical_shell_thickness);

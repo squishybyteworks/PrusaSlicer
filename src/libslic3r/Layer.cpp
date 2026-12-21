@@ -681,6 +681,8 @@ void Layer::make_perimeters()
 
     auto layer_region_reset_perimeters = [](LayerRegion &layerm) {
         layerm.m_perimeters.clear();
+        layerm.m_perimeters_before_arc_overhangs.clear();
+        layerm.m_perimeters_cut_by_arc_overhangs = false;
         layerm.m_fills.clear();
         layerm.m_thin_fills.clear();
         layerm.m_fill_expolygons.clear();

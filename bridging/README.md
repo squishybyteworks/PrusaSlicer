@@ -44,23 +44,33 @@ the straight lines around the arcs.
    before the next.
 6. What the arcs don't cover (the strip over the wall, and any spot no arc could reach) gets ordinary bridge lines:
    the part over the wall before the arcs, the rest after them.
+7. On the arc layer the arcs also take the place of the perimeters and gap fill over air. Perimeters printed before
+   the arcs would hang in the air and fall; so the arcs run out to the edge of the slice, and the perimeters are cut
+   where the slice has nothing below it (only on that layer, near the shelf). What stays of the perimeters rests on the
+   layer below. The next layer's perimeters rest on the arcs.
 
-Arcs are bridge infill: they use the bridge flow, bridge speed, bridge fan speed, the fan lead and the bridge
-temperature drop. With 50 % overlap they use about twice the filament of straight bridge lines over the same area.
+Arcs are bridge infill: they use the bridge flow, bridge fan speed, the fan lead and the bridge temperature drop.
+With 50 % overlap they use about twice the filament of straight bridge lines over the same area.
 
-**Printing them.** Arc overhangs need slow, well-cooled extrusion. There is no separate arc speed yet, so for a
-part with shelves, lower *Bridge speed* (Print → Speed) to about 5–10 mm/s, for example with a height range modifier
-on the shelf layers, and keep the bridge fan at 100 %. The arcs are 0.1–0.2 mm apart, so they print as one continuous
-spiral of short moves; the travel between two arcs is too short to retract.
+**Speeds** (Print → Speed, Expert mode; shown when *Arc overhangs* is on):
+
+| Setting | Default | What it does |
+|---|---|---|
+| *Arc overhangs* (`arc_overhangs_speed`) | 5 mm/s | Speed of the arcs. Each arc hangs half in the air, so 3–8 mm/s. 0 = bridge speed. The straight bridge lines around the arcs keep the bridge speed. |
+| *Layer above arc overhangs* (`arc_overhangs_next_layer_speed`) | 10 mm/s | Highest speed for everything on the next layer that lies over the arcs (perimeters, solid infill, gap fill), so it doesn't pull the arcs loose. The rest of that layer prints at its usual speeds. 0 = no limit. |
+
+Keep the bridge fan at 100 %. The arcs are 0.1–0.2 mm apart, so they print as one continuous spiral of short moves;
+the travel between two arcs is too short to retract.
 
 **Results on `shelf.stl`** (same profiles as below, plus `arc_overhangs = 1`; `bridging/out/arcs.ini`):
 
 | | Straight lines (`new.ini`) | Arcs |
 |---|---|---|
-| Shelf bridge (z 20.2) | 90°, out from the wall, 14.7 mm lines with one end in the air | one tree of arcs centered on the middle of the wall, out to the shelf's far corners |
-| Bridge filament on that layer | 1244 mm | 2962 mm |
+| Shelf bridge (z 20.2) | 90°, out from the wall, 14.7 mm lines with one end in the air | one tree of arcs centered on the middle of the wall, out to the shelf's edges; no perimeters over air |
+| Bridge extrusion length on that layer | 1244 mm | 3377 mm |
 | Retractions on that layer | 1 | 2 |
-| Estimated print time | 29 min 3 s | 29 min 38 s |
+| Speeds | bridge 60 mm/s | arcs 5 mm/s; z 20.4 over the arcs 10 mm/s |
+| Estimated print time | 29 min 3 s | 42 min 0 s |
 
 `hole_lid.stl` and `bridge_ladder.stl` (bridges with support on both sides) give the same G-code with the option on
 or off. On `bridge_test_plate.stl`, all four one-sided shelves and the half-disc shelf get arcs; the span ladder and
@@ -171,6 +181,5 @@ the keychain, so the DMG also opens on another Mac without a Gatekeeper warning.
 
 ## Not done yet
 
-- **Arc overhang speed and overlap settings.** Arcs print at the bridge speed; a separate speed (and an overlap
-  setting) would need their own extrusion role or speed override in the G-code generator.
+- **Arc overhang overlap setting.** The overlap between arcs is fixed at 50 % of the line width.
 - **Sag-aware layer above the bridge** (Z or flow compensation from an estimated sag) and a span limit that adds a support pillar in the middle of very long bridges.

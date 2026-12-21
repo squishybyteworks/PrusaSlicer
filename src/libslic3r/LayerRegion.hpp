@@ -202,6 +202,10 @@ private:
     // ordered collection of extrusion paths/loops to build all perimeters
     // (this collection contains only ExtrusionEntityCollection objects)
     ExtrusionEntityCollection   m_perimeters;
+    // Arc overhangs replace the perimeters over air on the first layer of a one-sided shelf (Layer::make_fills()).
+    // The perimeters as generated, so that every run of make_fills() starts from them.
+    ExtrusionEntityCollection   m_perimeters_before_arc_overhangs;
+    bool                        m_perimeters_cut_by_arc_overhangs { false };
 
     // ordered collection of extrusion paths to fill surfaces
     // (this collection contains only ExtrusionEntityCollection objects)

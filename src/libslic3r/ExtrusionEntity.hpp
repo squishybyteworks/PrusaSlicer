@@ -156,12 +156,17 @@ struct ExtrusionAttributes : ExtrusionFlow
     std::optional<OverhangAttributes> overhang_attributes;
     // Set only for external and internal perimeters. The external perimeter has value 0, the first internal perimeter has 1, and so on.
     std::optional<uint16_t> perimeter_index;
+    // Arc of an arc overhang (bridge infill): printed at arc_overhangs_speed.
+    bool arc_overhang{false};
+    // Printed on top of arc overhangs (the layer above them): printed at arc_overhangs_next_layer_speed or slower.
+    bool over_arc_overhang{false};
 };
 
 inline bool operator==(const ExtrusionAttributes &lhs, const ExtrusionAttributes &rhs)
 {
     return static_cast<const ExtrusionFlow&>(lhs) == static_cast<const ExtrusionFlow&>(rhs) &&
-           lhs.role == rhs.role && lhs.overhang_attributes == rhs.overhang_attributes;
+           lhs.role == rhs.role && lhs.overhang_attributes == rhs.overhang_attributes && lhs.arc_overhang == rhs.arc_overhang &&
+           lhs.over_arc_overhang == rhs.over_arc_overhang;
 }
 
 class ExtrusionPath : public ExtrusionEntity
