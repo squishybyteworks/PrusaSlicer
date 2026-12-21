@@ -9,11 +9,13 @@
   <key>CFBundleIconFile</key>
   <string>PrusaSlicer.icns</string>
   <key>CFBundleName</key>
-  <string>@SLIC3R_APP_KEY@</string>
+  <string>@SLIC3R_MACOS_BUNDLE_NAME@</string>
+  <key>CFBundleDisplayName</key>
+  <string>@SLIC3R_MACOS_BUNDLE_NAME@</string>
   <key>CFBundleShortVersionString</key>
-  <string>@SLIC3R_APP_NAME@ @SLIC3R_BUILD_ID@</string>
+  <string>@SLIC3R_VERSION@</string>
   <key>CFBundleIdentifier</key>
-  <string>com.prusa3d.slic3r/</string>
+  <string>@SLIC3R_MACOS_BUNDLE_ID@</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundlePackageType</key>
@@ -127,19 +129,10 @@
       <string>Alternate</string>
     </dict>
   </array>
-  <key>CFBundleURLTypes</key>
-    <array>
-      <dict>
-        <key>CFBundleURLName</key>
-        <string>PrusaSlicer Downloads</string>
-        <key>CFBundleURLSchemes</key>
-        <array>
-          <string>prusaslicer</string>
-        </array>
-      </dict>
-    </array>
+  <!-- No CFBundleURLTypes: the prusaslicer:// scheme (Printables "Open in PrusaSlicer") stays with the
+       stock PrusaSlicer installed next to this fork. -->
   <key>LSMinimumSystemVersion</key>
-  <string>10.13</string>
+  <string>13.0</string>
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
   <key>NSHighResolutionCapable</key>

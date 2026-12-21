@@ -17,7 +17,9 @@
 #include "libslic3r_version.h"
 
 // Profiles for the alpha are stored into the PrusaSlicer-alpha directory to not mix with the current release.
-#define SLIC3R_APP_FULL_NAME SLIC3R_APP_KEY
+// This fork (bridging improvements) keeps its settings in PrusaSlicer-Bridging, so it installs next to a stock
+// PrusaSlicer without touching its profiles. On first start it offers to copy them from the PrusaSlicer folder.
+#define SLIC3R_APP_FULL_NAME SLIC3R_APP_KEY "-Bridging"
 // #define SLIC3R_APP_FULL_NAME SLIC3R_APP_KEY "-alpha"
 // #define SLIC3R_APP_FULL_NAME SLIC3R_APP_KEY "-beta"
 
