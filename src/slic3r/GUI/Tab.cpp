@@ -1531,6 +1531,9 @@ void TabPrint::build()
         optgroup->append_single_option_line("fill_angle", category_path + "fill-angle");
         optgroup->append_single_option_line("solid_infill_below_area", category_path + "solid-infill-threshold-area");
         optgroup->append_single_option_line("bridge_angle");
+        optgroup->append_single_option_line("bridge_min_span_direction");
+        optgroup->append_single_option_line("bridge_density");
+        optgroup->append_single_option_line("over_bridge_perpendicular");
         optgroup->append_single_option_line("only_retract_when_crossing_perimeters");
         optgroup->append_single_option_line("infill_first");
 
@@ -2270,6 +2273,7 @@ void TabFilament::build()
         optgroup->append_line(line);
 
         optgroup->append_single_option_line("bridge_fan_speed", category_path + "fan-settings");
+        optgroup->append_single_option_line("bridge_temperature_drop");
         optgroup->append_single_option_line("disable_fan_first_layers", category_path + "fan-settings");
         optgroup->append_single_option_line("full_fan_speed_layer", category_path + "fan-settings");
 
@@ -2781,6 +2785,11 @@ void TabPrinter::build_fff()
         };
 
         build_print_host_upload_group(page.get());
+
+        optgroup = page->new_optgroup(L("Cooling hardware"));
+        optgroup->append_single_option_line("fan_spinup_time");
+        optgroup->append_single_option_line("bridge_temperature_lead_time");
+        optgroup->append_single_option_line("bridge_temperature_min_time");
 
         optgroup = page->new_optgroup(L("Firmware"));
         optgroup->append_single_option_line("gcode_flavor");

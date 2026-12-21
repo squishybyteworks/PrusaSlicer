@@ -223,10 +223,22 @@ struct ExpansionZone {
 * detect bridges.
 * Trim "shells" by the expanded bridges.
 */
+// How the bridge direction is chosen when it is detected automatically.
+struct BridgeDirectionParams {
+    // Score candidate directions by their worst unsupported span (detect_bridging_direction_min_span()).
+    // If false, the stock heuristic (floating edges / principal components) is used.
+    bool              min_span     { false };
+    // Scaled spacing of the bridge lines.
+    coord_t           spacing      { 0 };
+    // Slices of the layer below; perimeters standing on them hold the ends of bridge lines.
+    const ExPolygons *lower_slices { nullptr };
+};
+
 Surfaces expand_bridges_detect_orientations(
     Surfaces &surfaces,
     std::vector<ExpansionZone>& expansion_zones,
-    const float closing_radius
+    const float closing_radius,
+    const BridgeDirectionParams &direction_params = {}
 );
 
 /**

@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
+#include <numeric>
 
 #include "ClipperUtils.hpp"
 #include "Geometry.hpp"
@@ -384,6 +386,144 @@ BridgeDetector::unsupported_edges(double angle, Polylines* unsupported) const
         );
     }
     */
+}
+
+std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bridge_area, const Polygons &anchors, coord_t spacing)
+{
+    // Penalties for a bridge line whose unsupported span ends in the air rather than on an anchor.
+    // A strand anchored at one end only droops like a cantilever; one with both ends free mostly fails.
+    static constexpr double one_end_free_factor  = 4.;
+    static constexpr double both_ends_free_factor = 12.;
+    // Upper bound on scan lines per direction, to keep huge bridges fast.
+    static constexpr size_t max_scan_lines = 400;
+
+    if (spacing <= 0)
+        return detect_bridging_direction(bridge_area, anchors);
+    // Only the anchors near this bridge matter; clipping keeps the point-in-polygon tests below cheap.
+    const Polygons supported = intersection(anchors, expand(bridge_area, 2.f * float(spacing)));
+    const Polygons overhang  = diff(bridge_area, supported);
+    if (overhang.empty())
+        return detect_bridging_direction(bridge_area, anchors);
+
+    // Candidate directions: every 5 degrees, plus the directions of long edges of the overhang and their
+    // perpendiculars (these catch rectangular holes and C-shaped supports exactly).
+    std::vector<double> angles;
+    for (int i = 0; i < 36; ++ i)
+        angles.push_back(double(i) * PI / 36.);
+    {
+        Lines edges = to_lines(overhang);
+        std::sort(edges.begin(), edges.end(), [](const Line &l, const Line &r) { return l.length() > r.length(); });
+        const double min_edge_len = 3. * double(spacing);
+        for (size_t i = 0; i < edges.size() && i < 32 && edges[i].length() > min_edge_len; ++ i) {
+            const double a = edges[i].direction();
+            angles.push_back(a);
+            angles.push_back(a + 0.5 * PI);
+        }
+    }
+    for (double &a : angles) {
+        a = std::fmod(a, PI);
+        if (a < 0.)
+            a += PI;
+    }
+    std::sort(angles.begin(), angles.end());
+    angles.erase(std::unique(angles.begin(), angles.end(), [](double l, double r) { return std::abs(l - r) < PI / 180.; }), angles.end());
+
+    double best_angle = -1.;
+    double best_cost  = std::numeric_limits<double>::max();
+    // (score, length) of each unsupported span.
+    std::vector<std::pair<double, double>> scores;
+    for (const double angle : angles) {
+        // Rotate so that the bridge lines become horizontal scan lines.
+        Polygons area_r     = bridge_area;
+        Polygons overhang_r = overhang;
+        Polygons support_r  = supported;
+        polygons_rotate(area_r, -angle);
+        polygons_rotate(overhang_r, -angle);
+        polygons_rotate(support_r, -angle);
+        const ExPolygons support_ex = union_ex(support_r);
+        const std::vector<BoundingBox> support_bboxes = [&support_ex]() {
+            std::vector<BoundingBox> out;
+            for (const ExPolygon &e : support_ex)
+                out.push_back(get_extents(e.contour));
+            return out;
+        }();
+        // Is the point (just beyond the end of a bridge line) over something that holds the line?
+        auto supported_at = [&support_ex, &support_bboxes](const Point &p) {
+            for (size_t i = 0; i < support_ex.size(); ++ i)
+                if (support_bboxes[i].contains(p) && support_ex[i].contains(p))
+                    return true;
+            return false;
+        };
+        const BoundingBox bbox = get_extents(area_r);
+        if (! bbox.defined)
+            continue;
+        const coord_t height = bbox.max.y() - bbox.min.y();
+        const coord_t step   = std::max<coord_t>(spacing, coord_t(height / coord_t(max_scan_lines)) + 1);
+        Lines scan;
+        for (coord_t y = bbox.min.y() + step / 2; y < bbox.max.y(); y += step)
+            scan.emplace_back(Point(bbox.min.x() - spacing, y), Point(bbox.max.x() + spacing, y));
+        if (scan.empty())
+            continue;
+
+        // Chords through the whole bridge region (overhang + anchors) and the unsupported spans on them.
+        // Clipping a horizontal line keeps its y coordinate, so both sets can be matched per scan line.
+        std::map<coord_t, std::vector<std::pair<coord_t, coord_t>>> chords;
+        for (const Line &l : intersection_ln(scan, area_r))
+            chords[l.a.y()].emplace_back(std::min(l.a.x(), l.b.x()), std::max(l.a.x(), l.b.x()));
+        scores.clear();
+        const coord_t eps = std::max<coord_t>(spacing / 2, SCALED_EPSILON);
+        for (const Line &l : intersection_ln(scan, overhang_r)) {
+            const coord_t a = std::min(l.a.x(), l.b.x());
+            const coord_t b = std::max(l.a.x(), l.b.x());
+            if (b - a < spacing)
+                continue;
+            int free_ends = 0;
+            if (auto it = chords.find(l.a.y()); it != chords.end()) {
+                for (const auto &[c0, c1] : it->second)
+                    if (c0 <= a + eps && b <= c1 + eps) {
+                        // If the span stops short of the end of its chord, the line continues over an anchor
+                        // inside the bridge region. If it runs to the chord end, the line ends at a perimeter,
+                        // which holds it only if there is support right below that perimeter.
+                        const coord_t y = l.a.y();
+                        free_ends = int(a - c0 < eps && ! supported_at(Point(c0 - spacing, y))) +
+                                    int(c1 - b < eps && ! supported_at(Point(c1 + spacing, y)));
+                        break;
+                    }
+            } else
+                free_ends = 2;
+            const double len = double(b - a);
+            scores.emplace_back(len * (free_ends == 0 ? 1. : free_ends == 1 ? one_end_free_factor : both_ends_free_factor), len);
+        }
+        if (scores.empty())
+            continue;
+        // Statistics weighted by span length, i.e. by the bridged area: a few short lines in a corner don't
+        // make up for long lines elsewhere. The score that 95 % of the bridged area stays under decides;
+        // a small share of the mean breaks ties between directions with the same worst spans.
+        // (A plain mean would always favour slightly tilted lines, whose short end pieces lower it.)
+        std::sort(scores.begin(), scores.end());
+        double total_len = 0., weighted_sum = 0.;
+        for (const auto &[score, len] : scores) {
+            total_len    += len;
+            weighted_sum += score * len;
+        }
+        double p95 = scores.back().first;
+        for (double acc = 0.; const auto &[score, len] : scores) {
+            acc += len;
+            if (acc >= 0.95 * total_len) {
+                p95 = score;
+                break;
+            }
+        }
+        const double cost = p95 + 0.05 * weighted_sum / total_len;
+        if (cost < best_cost) {
+            best_cost  = cost;
+            best_angle = angle;
+        }
+    }
+
+    if (best_angle < 0.)
+        return detect_bridging_direction(bridge_area, anchors);
+    return { Vec2d(std::cos(best_angle), std::sin(best_angle)), best_cost };
 }
 
 Polylines

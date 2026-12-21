@@ -10,7 +10,9 @@ namespace Slic3r::PrepareInfill {
     using SurfaceRefsByRegion = std::vector<SurfaceCollectionRef>;
     using SurfaceRefs = std::vector<SurfaceRefsByRegion>;
 
-    void separate_infill_above_bridges(const SurfaceRefs &surfaces, const double expand_offset);
+    // Mark the solid infill right above bridges as stSolidOverBridge. If perpendicular is set, the marked surfaces
+    // get a fill angle 90 degrees to the bridge below them.
+    void separate_infill_above_bridges(const SurfaceRefs &surfaces, const double expand_offset, const bool perpendicular = false);
 }
 
 #endif // slic3r_InfillAboveBridges_hpp_

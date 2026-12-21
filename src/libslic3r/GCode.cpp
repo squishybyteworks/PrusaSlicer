@@ -1200,6 +1200,11 @@ void GCodeGenerator::_do_export(Print& print, GCodeOutputStream &file, Thumbnail
 
     m_cooling_buffer = make_unique<CoolingBuffer>(*this);
     m_cooling_buffer->set_current_extruder(initial_extruder_id);
+    // Fan spin-up lead and bridge temperature scheduling run on the output of the cooling buffer.
+    if (ThermalLookahead::active(print.config()))
+        m_thermal_lookahead = make_unique<ThermalLookahead>(print.config(), initial_extruder_id);
+    else
+        m_thermal_lookahead.reset();
 
     // Emit machine envelope limits for the Marlin firmware.
     this->print_machine_envelope(file, print);
@@ -1543,6 +1548,17 @@ void GCodeGenerator::smooth_path_interpolate(
         out.interpolate_add(layer->support_fills, params);
 }
 
+void GCodeGenerator::flush_thermal_lookahead(GCodeOutputStream &output_stream)
+{
+    if (! m_thermal_lookahead)
+        return;
+    std::string tail = m_thermal_lookahead->flush();
+    // The find / replace filter is suppressed in the output stream while the pipeline runs, apply it here.
+    if (m_find_replace)
+        tail = m_find_replace->process_layer(std::move(tail));
+    output_stream.write(tail);
+}
+
 // Process all layers of all objects (non-sequential mode) with a parallel pipeline:
 // Generate G-code, run the filters (vase mode, cooling buffer), run the G-code analyser
 // and export G-code into file.
@@ -1629,7 +1645,14 @@ void GCodeGenerator::process_layers(
     if (m_pressure_equalizer)
         pipeline_to_layerresult = pipeline_to_layerresult & pressure_equalizer;
 
+    const auto thermal_lookahead = tbb::make_filter<std::string, std::string>(slic3r_tbb_filtermode::serial_in_order,
+        [thermal_lookahead = this->m_thermal_lookahead.get()](std::string s) -> std::string {
+            return thermal_lookahead->process_layer(std::move(s));
+        });
+
     tbb::filter<LayerResult, std::string> pipeline_to_string = cooling;
+    if (m_thermal_lookahead)
+        pipeline_to_string = pipeline_to_string & thermal_lookahead;
     if (m_find_replace)
         pipeline_to_string = pipeline_to_string & find_replace;
 
@@ -1639,6 +1662,7 @@ void GCodeGenerator::process_layers(
     // The pipeline elements are joined using const references, thus no copying is performed.
     output_stream.find_replace_supress();
     tbb::parallel_pipeline(12, pipeline_to_layerresult & pipeline_to_string & output);
+    this->flush_thermal_lookahead(output_stream);
     output_stream.find_replace_enable();
 }
 
@@ -1722,7 +1746,14 @@ void GCodeGenerator::process_layers(
     if (m_pressure_equalizer)
         pipeline_to_layerresult = pipeline_to_layerresult & pressure_equalizer;
 
+    const auto thermal_lookahead = tbb::make_filter<std::string, std::string>(slic3r_tbb_filtermode::serial_in_order,
+        [thermal_lookahead = this->m_thermal_lookahead.get()](std::string s) -> std::string {
+            return thermal_lookahead->process_layer(std::move(s));
+        });
+
     tbb::filter<LayerResult, std::string> pipeline_to_string = cooling;
+    if (m_thermal_lookahead)
+        pipeline_to_string = pipeline_to_string & thermal_lookahead;
     if (m_find_replace)
         pipeline_to_string = pipeline_to_string & find_replace;
 
@@ -1732,6 +1763,7 @@ void GCodeGenerator::process_layers(
     // The pipeline elements are joined using const references, thus no copying is performed.
     output_stream.find_replace_supress();
     tbb::parallel_pipeline(12, pipeline_to_layerresult & pipeline_to_string & output);
+    this->flush_thermal_lookahead(output_stream);
     output_stream.find_replace_enable();
 }
 

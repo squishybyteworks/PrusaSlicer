@@ -131,3 +131,62 @@ SCENARIO("Bridging integration", "[Bridging]") {
         REQUIRE(it_longest_extrusion->first == 0);
     }
 }
+
+SCENARIO("Bridge direction by shortest span", "[Bridging]")
+{
+    const coord_t spacing = scaled<coord_t>(0.45);
+    // Angle of the returned direction in degrees, folded to [0, 180).
+    auto angle_deg = [](const Vec2d &dir) {
+        double a = Geometry::rad2deg(std::atan2(dir.y(), dir.x()));
+        while (a < 0.)
+            a += 180.;
+        while (a >= 180. - EPSILON)
+            a -= 180.;
+        return a;
+    };
+    auto near = [](double a, double expected, double tolerance = 3.) {
+        double d = std::abs(a - expected);
+        return std::min(d, 180. - d) < tolerance;
+    };
+
+    GIVEN("A 10 x 40 mm hole supported on all four sides") {
+        // Bridge region: the hole plus a 1 mm anchor strip around it, which rests on the walls below.
+        const Polygons bridge  { Polygon::new_scale({ {-1, -1}, {11, -1}, {11, 41}, {-1, 41} }) };
+        const Polygons anchors { diff(bridge, Polygons{ Polygon::new_scale({ {0, 0}, {10, 0}, {10, 40}, {0, 40} }) }) };
+        auto [dir, cost] = detect_bridging_direction_min_span(bridge, anchors, spacing);
+        THEN("bridge lines cross the short side (10 mm spans)") {
+            REQUIRE(near(angle_deg(dir), 0.));
+        }
+    }
+    GIVEN("The same hole rotated by 30 degrees") {
+        Polygons bridge  { Polygon::new_scale({ {-1, -1}, {11, -1}, {11, 41}, {-1, 41} }) };
+        Polygons hole    { Polygon::new_scale({ {0, 0}, {10, 0}, {10, 40}, {0, 40} }) };
+        polygons_rotate(bridge, Geometry::deg2rad(30.));
+        polygons_rotate(hole, Geometry::deg2rad(30.));
+        auto [dir, cost] = detect_bridging_direction_min_span(bridge, diff(bridge, hole), spacing);
+        INFO("angle " << angle_deg(dir) << " cost " << unscaled(cost));
+        THEN("the detected direction rotates with it") {
+            REQUIRE(near(angle_deg(dir), 30.));
+        }
+    }
+    GIVEN("A 20 x 20 mm shelf supported along one edge only") {
+        // Supported along x = 0; the other three sides of the shelf hang in the air.
+        const Polygons bridge  { Polygon::new_scale({ {-1, 0}, {20, 0}, {20, 20}, {-1, 20} }) };
+        const Polygons anchors { Polygon::new_scale({ {-5, -5}, {0, -5}, {0, 25}, {-5, 25} }) };
+        auto [dir, cost] = detect_bridging_direction_min_span(bridge, anchors, spacing);
+        THEN("bridge lines start on the supported edge instead of running along it") {
+            REQUIRE(near(angle_deg(dir), 0.));
+        }
+    }
+    GIVEN("An L-shaped hole, walls all around") {
+        // Arms 10 mm wide: 60 mm long along X, 30 mm along Y. Lines along either arm are 30 or 60 mm long
+        // in the other arm; diagonal lines parallel to the inner corner stay under 10 * sqrt(2) mm everywhere.
+        const Polygons hole    { Polygon::new_scale({ {0, 0}, {60, 0}, {60, 10}, {10, 10}, {10, 30}, {0, 30} }) };
+        const Polygons bridge  { expand(hole, scaled<float>(1.)) };
+        auto [dir, cost] = detect_bridging_direction_min_span(bridge, diff(bridge, hole), spacing);
+        INFO("angle " << angle_deg(dir) << " cost " << unscaled(cost));
+        THEN("lines run diagonally across both arms") {
+            REQUIRE(near(angle_deg(dir), 45.));
+        }
+    }
+}

@@ -418,17 +418,20 @@ void PrintObject::prepare_infill()
 
 
     PrepareInfill::SurfaceRefs surfaces;
+    bool over_bridge_perpendicular = false;
     for (const Layer *layer : m_layers) {
         surfaces.emplace_back();
         for (size_t region_id = 0; region_id < this->num_printing_regions(); ++ region_id) {
             LayerRegion *layerm = layer->m_regions[region_id];
-            if (!layerm->fill_surfaces().empty() && layerm->region().config().over_bridge_speed > 0) {
+            const PrintRegionConfig &region_config = layerm->region().config();
+            if (!layerm->fill_surfaces().empty() && (region_config.over_bridge_speed > 0 || region_config.over_bridge_perpendicular)) {
                 surfaces.back().push_back(std::ref(layerm->m_fill_surfaces));
+                over_bridge_perpendicular |= region_config.over_bridge_perpendicular.value;
             }
         }
     }
     constexpr double infill_over_bridges_expand{1.0};
-    PrepareInfill::separate_infill_above_bridges(surfaces, infill_over_bridges_expand);
+    PrepareInfill::separate_infill_above_bridges(surfaces, infill_over_bridges_expand, over_bridge_perpendicular);
 
     this->set_done(posPrepareInfill);
 }
@@ -843,7 +846,9 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "infill_extruder"
             || opt_key == "solid_infill_extruder"
             || opt_key == "infill_extrusion_width"
-            || opt_key == "bridge_angle") {
+            || opt_key == "bridge_angle"
+            || opt_key == "bridge_min_span_direction"
+            || opt_key == "over_bridge_perpendicular") {
             steps.emplace_back(posPrepareInfill);
         } else if (
                opt_key == "top_fill_pattern"
@@ -852,6 +857,7 @@ bool PrintObject::invalidate_state_by_config_options(
             || opt_key == "fill_angle"
             || opt_key == "infill_anchor"
             || opt_key == "infill_anchor_max"
+            || opt_key == "bridge_density"
             || opt_key == "top_infill_extrusion_width"
             || opt_key == "first_layer_extrusion_width") {
             steps.emplace_back(posInfill);

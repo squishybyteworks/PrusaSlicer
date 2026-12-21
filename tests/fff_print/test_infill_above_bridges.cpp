@@ -81,3 +81,31 @@ TEST_CASE("Separate infill above bridges", "[PrepareInfill]") {
     CHECK(result[3].expolygon.contour.area() == Approx(expected_area));
     CHECK(result[3].surface_type == stSolidOverBridge);
 }
+
+TEST_CASE("Infill above a bridge crosses the bridge", "[PrepareInfill]") {
+    SurfaceCollection layer_0_region_0;
+    Surface bridge{stBottomBridge, square};
+    bridge.bridge_angle = M_PI + 0.25 * M_PI; // as produced by merge_bridges(): PI + direction angle
+    layer_0_region_0.surfaces.push_back(bridge);
+    PrepareInfill::SurfaceRefsByRegion layer_0{layer_0_region_0};
+
+    SurfaceCollection layer_1_region_0;
+    layer_1_region_0.append(ExPolygons{square}, stInternalSolid);
+    PrepareInfill::SurfaceRefsByRegion layer_1{layer_1_region_0};
+
+    SECTION("perpendicular") {
+        PrepareInfill::separate_infill_above_bridges({layer_0, layer_1}, 0, true);
+        const Surfaces &result{layer_1.front().get().surfaces};
+        REQUIRE(result.size() == 1);
+        CHECK(result[0].surface_type == stSolidOverBridge);
+        // 225 + 90 = 315 degrees, folded to [0, 180): 135 degrees, i.e. 90 degrees to the bridge lines.
+        CHECK(result[0].bridge_angle == Approx(0.75 * M_PI));
+    }
+    SECTION("stock behaviour") {
+        PrepareInfill::separate_infill_above_bridges({layer_0, layer_1}, 0);
+        const Surfaces &result{layer_1.front().get().surfaces};
+        REQUIRE(result.size() == 1);
+        CHECK(result[0].surface_type == stSolidOverBridge);
+        CHECK(result[0].bridge_angle < 0);
+    }
+}

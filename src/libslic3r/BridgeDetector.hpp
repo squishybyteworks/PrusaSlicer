@@ -131,6 +131,17 @@ inline std::tuple<Vec2d, double> detect_bridging_direction(const Lines &floating
     return {result_dir, min_cost};
 };
 
+// Choose the bridge extrusion direction by scoring the spans the bridge lines would actually have.
+// bridge_area is the whole region that will be filled with bridge infill (the overhang plus the anchors
+// it was expanded into), anchors is the supported part of it. For each candidate direction the region is
+// cut by parallel lines `spacing` apart, and every unsupported piece of a line is scored by its length,
+// multiplied heavily when one or both of its ends hang in the air instead of ending on an anchor.
+// The direction with the lowest score wins: the score that 95 % of the bridged area stays under, plus a
+// small share of the area-weighted mean to break ties. A direction with long sagging lines over a real
+// part of the bridge loses to one where all lines are moderately short.
+// Returns the unit direction of the bridge extrusions and the winning score (scaled length units).
+std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bridge_area, const Polygons &anchors, coord_t spacing);
+
 //return ideal bridge direction and unsupported bridge endpoints distance.
 inline std::tuple<Vec2d, double> detect_bridging_direction(const Polygons &to_cover, const Polygons &anchors_area)
 {

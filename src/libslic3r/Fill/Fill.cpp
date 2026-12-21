@@ -185,6 +185,10 @@ std::vector<SurfaceFill> group_fills(const Layer &layer)
 
 		        if (is_bridge) {
 		            params.extrusion_role = ExtrusionRole::BridgeInfill;
+		            if (surface.surface_type == stBottomBridge)
+		                // Bridge over air: optionally leave gaps between the strands, so they cool faster and
+		                // don't merge into a sagging sheet. The layer above closes them.
+		                params.density = std::clamp(float(region_config.bridge_density.value), 50.f, 100.f);
                 } else {
                     if (surface.is_solid()) {
                         if (surface.is_top()) {

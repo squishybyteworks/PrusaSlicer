@@ -283,7 +283,8 @@ std::vector<Bridge> get_grouped_bridges(
 Surfaces merge_bridges(
     std::vector<Bridge>& bridges,
     const std::vector<Algorithm::RegionExpansionEx>& bridge_expansions,
-    const float closing_radius
+    const float closing_radius,
+    const BridgeDirectionParams &direction_params
 ) {
     for (auto it = bridge_expansions.begin(); it != bridge_expansions.end(); ) {
         bridges[it->src_id].bridge_expansion_begin = it;
@@ -316,8 +317,17 @@ Surfaces merge_bridges(
             // union_safety_offset_ex(acc)
 
             for (ExPolygon &bridge_expolygon : merged_bridges) {
-                const Lines lines{to_lines(diff_pl(to_polylines(bridge_expolygon), expand(expansions, float(SCALED_EPSILON))))};
-                auto [bridging_dir, unsupported_dist] = detect_bridging_direction(lines, to_polygons(bridge_expolygon));
+                Vec2d bridging_dir;
+                if (direction_params.min_span && direction_params.spacing > 0) {
+                    // Anchors: the expansions into solid / sparse infill plus anything printed on the layer below.
+                    Polygons anchors = expansions;
+                    if (direction_params.lower_slices != nullptr)
+                        append(anchors, to_polygons(*direction_params.lower_slices));
+                    std::tie(bridging_dir, std::ignore) = detect_bridging_direction_min_span(to_polygons(bridge_expolygon), union_(anchors), direction_params.spacing);
+                } else {
+                    const Lines lines{to_lines(diff_pl(to_polylines(bridge_expolygon), expand(expansions, float(SCALED_EPSILON))))};
+                    std::tie(bridging_dir, std::ignore) = detect_bridging_direction(lines, to_polygons(bridge_expolygon));
+                }
                 Surface surface{ stBottomBridge, std::move(bridge_expolygon) };
                 surface.bridge_angle = M_PI + std::atan2(bridging_dir.y(), bridging_dir.x());
                 result.push_back(std::move(surface));
@@ -375,7 +385,8 @@ ExpansionResult expand_expolygons(
 Surfaces expand_bridges_detect_orientations(
     Surfaces &surfaces,
     std::vector<ExpansionZone>& expansion_zones,
-    const float closing_radius
+    const float closing_radius,
+    const BridgeDirectionParams &direction_params
 )
 {
     using namespace Slic3r::Algorithm;
@@ -403,7 +414,7 @@ Surfaces expand_bridges_detect_orientations(
     std::sort(expansion_result.expansions.begin(), expansion_result.expansions.end(), [](auto &l, auto &r) {
         return l.src_id < r.src_id || (l.src_id == r.src_id && l.boundary_id < r.boundary_id);
     });
-    Surfaces out{merge_bridges(bridges, expansion_result.expansions, closing_radius)};
+    Surfaces out{merge_bridges(bridges, expansion_result.expansions, closing_radius, direction_params)};
 
     // Clip by the expanded bridges.
     for (ExpansionZone& expansion_zone : expansion_zones)
@@ -513,7 +524,10 @@ void LayerRegion::process_external_surfaces(const Layer *lower_layer, const Poly
         const double custom_angle = this->region().config().bridge_angle.value;
         bridges.surfaces = custom_angle > 0 ?
             expand_merge_surfaces(m_fill_surfaces.surfaces, stBottomBridge, expansion_zones, closing_radius, Geometry::deg2rad(custom_angle)) :
-            expand_bridges_detect_orientations(m_fill_surfaces.surfaces, expansion_zones, closing_radius);
+            expand_bridges_detect_orientations(m_fill_surfaces.surfaces, expansion_zones, closing_radius,
+                BridgeDirectionParams{ this->region().config().bridge_min_span_direction.value,
+                                       this->bridging_flow(frInfill).scaled_spacing(),
+                                       lower_layer ? &lower_layer->lslices : nullptr });
         BOOST_LOG_TRIVIAL(trace) << "Processing external surface, detecting bridges - done";
 #if 0
         {

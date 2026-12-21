@@ -793,6 +793,35 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionFloatOrPercent(0, false));
 
+    def = this->add("bridge_min_span_direction", coBool);
+    def->label = L("Bridge direction by shortest span");
+    def->category = L("Infill");
+    def->tooltip = L("When the bridging angle is detected automatically, test many directions and pick the one "
+                     "whose worst unsupported span is shortest, counting every bridge line that ends in the air as "
+                     "a heavy penalty. If disabled, the stock heuristic is used.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(true));
+
+    def = this->add("bridge_density", coPercent);
+    def->label = L("Bridge density");
+    def->category = L("Infill");
+    def->tooltip = L("Density of the first bridge layer over air. Values below 100% leave a small gap between "
+                     "bridge strands, so they cool faster and do not merge into a sagging sheet; the layer printed "
+                     "on top closes the gaps. 85% - 95% works well with thick bridges.");
+    def->sidetext = L("%");
+    def->min = 50;
+    def->max = 100;
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionPercent(100));
+
+    def = this->add("over_bridge_perpendicular", coBool);
+    def->label = L("Cross the bridge on the next layer");
+    def->category = L("Infill");
+    def->tooltip = L("Print the solid layer directly above a bridge at 90° to the bridge strands, so each line "
+                     "rests across many strands instead of falling into the gaps between them.");
+    def->mode = comAdvanced;
+    def->set_default_value(new ConfigOptionBool(true));
+
     def             = this->add("enable_dynamic_overhang_speeds", coBool);
     def->label      = L("Enable dynamic overhang speeds");
     def->category   = L("Speed");
@@ -1275,6 +1304,48 @@ void PrintConfigDef::init_fff_params()
     def->max = 1000;
     def->mode = comExpert;
     def->set_default_value(new ConfigOptionInts { 60 });
+
+    def = this->add("fan_spinup_time", coFloat);
+    def->label = L("Fan spin-up lead time");
+    def->tooltip = L("Time the part cooling fan needs to reach a higher speed. Every fan speed increase is moved "
+                     "this many seconds earlier in the G-code (by estimated print time), so the air is already "
+                     "flowing when a bridge or overhang starts. Radial blowers need about 0.5 - 1 s; CPAP blowers "
+                     "1.5 - 3 s. Set to zero to disable.");
+    def->sidetext = L("s");
+    def->min = 0;
+    def->max = 10;
+    def->mode = comExpert;
+    def->set_default_value(new ConfigOptionFloat(0.));
+
+    def = this->add("bridge_temperature_drop", coInts);
+    def->label = L("Lower nozzle temperature for bridges by");
+    def->tooltip = L("Lower the nozzle temperature by this many degrees for long bridge sections, so the strands "
+                     "set faster. The drop is scheduled ahead of the bridge (see Bridge temperature lead time) "
+                     "and the temperature is restored when the bridge ends. Zero disables it.");
+    def->sidetext = L("°C");
+    def->min = 0;
+    def->max = 50;
+    def->mode = comExpert;
+    def->set_default_value(new ConfigOptionInts { 0 });
+
+    def = this->add("bridge_temperature_lead_time", coFloat);
+    def->label = L("Bridge temperature lead time");
+    def->tooltip = L("How many seconds before a bridge section the lower nozzle temperature is requested. "
+                     "A hotend cools by roughly 1 - 2 °C per second with the part fan running.");
+    def->sidetext = L("s");
+    def->min = 0;
+    def->max = 60;
+    def->mode = comExpert;
+    def->set_default_value(new ConfigOptionFloat(6.));
+
+    def = this->add("bridge_temperature_min_time", coFloat);
+    def->label = L("Minimum bridge time for temperature drop");
+    def->tooltip = L("Only bridge sections that take at least this long to print get the lower temperature.");
+    def->sidetext = L("s");
+    def->min = 0;
+    def->max = 120;
+    def->mode = comExpert;
+    def->set_default_value(new ConfigOptionFloat(4.));
 
     def = this->add("filament_colour", coStrings);
     def->label = L("Color");
