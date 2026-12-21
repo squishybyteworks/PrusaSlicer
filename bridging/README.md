@@ -34,6 +34,25 @@ Filament presets:
 - PLA+ @VORON (220 °C): drop **5–10 °C**.
 - Your bridge fan speeds (45 % PETG, 50 % PLA+) stay as they are. The lead time only changes *when* the fan speeds up.
 
+## Bridge test plate
+
+`bridging/bridge_test_plate.stl` (layout: `bridging/bridge_test_plate.svg`, generator: `make_test_plate.py`) puts everything
+on one plate: 125 x 70 mm, about 1 h 5 min and 19 g of PETG with the Voron profile. **Print it with supports off.**
+PrusaSlicer warns about floating bridge anchors and long bridges; that is what the plate tests.
+
+- **A, span ladder:** bridges of 10, 20, 30, 40 (front row), 50 and 60 mm (second row), 8 mm above the bed, 1.2 mm
+  thick decks. Ticks on top of each deck: one per 10 mm of span. Look at the sag under each deck and at strands that
+  pulled loose near the pillars.
+- **B, L-shaped lid:** a box whose 1.2 mm lid bridges an L-shaped cavity with 12 mm arms. The new direction search lays
+  the lid's bridge lines diagonally (longest line 19.9 mm, stock 29.5 mm on this plate). Cut or snap the lid off to see
+  the underside.
+- **C, one-sided shelves:** shelves sticking out 5, 10, 15 and 20 mm from a 16 mm wall, held on one side only (ticks:
+  one per 5 mm of depth), and a half-disc shelf of 12 mm radius on the other side. These are the arc overhang cases;
+  without arc overhangs, look at how far out the shelf stays flat before it curls or droops.
+
+To compare builds, print the plate once per build or setting, and label each print (a marker on the base of the L box)
+with the build and settings.
+
 ## Test models
 
 `python3 bridging/make_test_models.py` writes `bridging/models/`:

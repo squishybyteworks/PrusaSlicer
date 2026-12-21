@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="935" height="600" font-family="Helvetica, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#faf8f4"/>
+<rect x="30.0" y="464.0" width="35.0" height="56.0" fill="#b89466" stroke="#6b5a3e" stroke-width="1.2"/>
+<rect x="65.0" y="464.0" width="70.0" height="56.0" fill="#f1d9a8" stroke="#6b5a3e" stroke-width="1.2"/>
+<text x="100.0" y="501.8" font-size="12" text-anchor="middle" font-weight="normal" fill="#222">10 mm</text>
+<rect x="135.0" y="464.0" width="35.0" height="56.0" fill="#b89466" stroke="#6b5a3e" stroke-width="1.2"/>
+<rect x="170.0" y="464.0" width="140.0" height="56.0" fill="#f1d9a8" stroke="#6b5a3e" stroke-width="1.2"/>
+<text x="240.0" y="501.8" font-size="12" text-anchor="middle" font-weight="normal" fill="#222">20 mm</text>
+<rect x="310.0" y="464.0" width="35.0" height="56.0" fill="#b89466" stroke="#6b5a3e" stroke-width="1.2"/>
+<rect x="345.0" y="464.0" width="210.0" height="56.0" fill="#f1d9a8" stroke="#6b5a3e" stroke-width="1.2"/>
+<text x="450.0" y="501.8" font-size="12" text-anchor="middle" font-weight="normal" fill="#222">30 mm</text>
+<rect x="555.0" y="464.0" width="35.0" height="56.0" fill="#b89466" stroke="#6b5a3e" stroke-width="1.2"/>
+<rect x="590.0" y="464.0" width="280.0" height="56.0" fill="#f1d9a8" stroke="#6b5a3e" stroke-width="1.2"/>
+<text x="730.0" y="501.8" font-size="12" text-anchor="middle" font-weight="normal" fill="#222">40 mm</text>
+<rect x="870.0" y="464.0" width="35.0" height="56.0" fill="#b89466" stroke="#6b5a3e" stroke-width="1.2"/>
+<rect x="30.0" y="366.0" width="35.0" height="56.0" fill="#b89466" stroke="#6b5a3e" stroke-width="1.2"/>
+<rect x="65.0" y="366.0" width="350.0" height="56.0" fill="#f1d9a8" stroke="#6b5a3e" stroke-width="1.2"/>
+<text x="240.0" y="403.8" font-size="12" text-anchor="middle" font-weight="normal" fill="#222">50 mm</text>
+<rect x="415.0" y="366.0" width="35.0" height="56.0" fill="#b89466" stroke="#6b5a3e" stroke-width="1.2"/>
+<rect x="450.0" y="366.0" width="420.0" height="56.0" fill="#f1d9a8" stroke="#6b5a3e" stroke-width="1.2"/>
+<text x="660.0" y="403.8" font-size="12" text-anchor="middle" font-weight="normal" fill="#222">60 mm</text>
+<rect x="870.0" y="366.0" width="35.0" height="56.0" fill="#b89466" stroke="#6b5a3e" stroke-width="1.2"/>
+<text x="19.5" y="443.0" font-size="18" text-anchor="end" font-weight="bold" fill="#222">A</text>
+<rect x="30.0" y="30.0" width="350.0" height="280.0" fill="#f1d9a8" stroke="#6b5a3e" stroke-width="1.2"/>
+<path d="M46.8,293.2 H363.2 V209.2 H130.8 V46.8 H46.8 Z" fill="none" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="5,4"/>
+<text x="205.0" y="261.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#c0392b">L cavity under the lid (12 mm arms)</text>
+<text x="19.5" y="170.0" font-size="18" text-anchor="end" font-weight="bold" fill="#222">B</text>
+<rect x="464.0" y="177.0" width="84.0" height="35.0" fill="#cfe3f3" stroke="#2e6f9e" stroke-width="1.2"/>
+<text x="506.0" y="168.6" font-size="11" text-anchor="middle" font-weight="normal" fill="#222">5 mm</text>
+<rect x="576.0" y="142.0" width="84.0" height="70.0" fill="#cfe3f3" stroke="#2e6f9e" stroke-width="1.2"/>
+<text x="618.0" y="133.6" font-size="11" text-anchor="middle" font-weight="normal" fill="#222">10 mm</text>
+<rect x="688.0" y="107.0" width="84.0" height="105.0" fill="#cfe3f3" stroke="#2e6f9e" stroke-width="1.2"/>
+<text x="730.0" y="98.6" font-size="11" text-anchor="middle" font-weight="normal" fill="#222">15 mm</text>
+<rect x="800.0" y="72.0" width="84.0" height="140.0" fill="#cfe3f3" stroke="#2e6f9e" stroke-width="1.2"/>
+<text x="842.0" y="63.6" font-size="11" text-anchor="middle" font-weight="normal" fill="#222">20 mm</text>
+<path d="M593.5,240.0 A84.0,84.0 0 0,0 761.5,240.0 Z" fill="#cfe3f3" stroke="#2e6f9e" stroke-width="1.2"/>
+<text x="677.5" y="289.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#222">half disc, r 12 mm</text>
+<rect x="450.0" y="212.0" width="455.0" height="28.0" fill="#a8835a" stroke="#6b5a3e" stroke-width="1.2"/>
+<text x="915.5" y="233.0" font-size="18" text-anchor="start" font-weight="bold" fill="#222">C</text>
+<text x="30.0" y="14.6" font-size="12" text-anchor="start" font-weight="normal" fill="#444">Top view, 125 x 70 mm. Bridges and shelves 8 mm above the bed. Print without supports.</text>
+<text x="30" y="554" font-size="12" fill="#444">A  span ladder: ticks on each deck, 1 per 10 mm of span</text>
+<text x="30" y="570" font-size="12" fill="#444">B  bridge direction over an L-shaped hole</text>
+<text x="30" y="586" font-size="12" fill="#444">C  one-sided shelves and half disc (arc overhangs): ticks 1 per 5 mm of depth</text>
+</svg>
