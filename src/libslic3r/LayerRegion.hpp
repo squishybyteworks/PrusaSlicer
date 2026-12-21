@@ -232,6 +232,11 @@ struct BridgeDirectionParams {
     coord_t           spacing      { 0 };
     // Slices of the layer below; perimeters standing on them hold the ends of bridge lines.
     const ExPolygons *lower_slices { nullptr };
+    // Mark bridges held on one side only for the arc overhang fill (Surface::arc_overhang).
+    bool              arc_overhangs { false };
+    // A bridge counts as held on one side when at least this share (by length) of its unsupported spans in the
+    // best direction still ends in the air.
+    static constexpr double arc_overhang_min_free_share { 0.3 };
 };
 
 Surfaces expand_bridges_detect_orientations(

@@ -11,9 +11,59 @@ Tuned for a Voron 2.4 R2 350 on Klipper with a CPAP part cooler, printing PETG a
 | **Bridge density.** The first bridge layer over air can leave a small gap between strands, so they cool faster and don't merge into one sagging sheet. The next layer closes the gaps. | Print → Infill → Advanced → *Bridge density* | 100 % (off) |
 | **Cross the bridge on the next layer.** The solid layer printed on top of a bridge runs at 90° to the bridge strands, so each line rests on many strands instead of falling into the gaps between them. | Print → Infill → Advanced → *Cross the bridge on the next layer* | on |
 | **Fan spin-up lead.** Every fan speed **increase** is moved earlier in the G-code by the blower's spin-up time (estimated from print time), so the air is already flowing when the bridge or overhang starts. Dips shorter than the spin-up time (dynamic overhang fan speeds make many) are dropped, since the blower can't follow them and they would cut the spin-up short. Nothing moves past a faster fan command, a tool change, a wait or custom G-code. Decreases stay where they are. | Printer → General → Cooling hardware → *Fan spin-up lead time* | 0 s (off) |
+| **Arc overhangs** (branch `arc-overhangs`). A bridge held on one side only (a shelf sticking out of a wall) is filled with concentric arcs growing outward from the supported edge instead of straight lines that end in the air. Each arc overlaps the previous one by 50 % of the line width, so every arc rests on the wall or on an arc already printed. See *Arc overhangs* below. | Print → Infill → Advanced → *Arc overhangs* (Expert mode) | off |
 | **Bridge temperature drop.** For bridge sections that take at least *Minimum bridge time* to print, the nozzle target is lowered *drop* °C a few seconds ahead (*lead time*) and restored when the bridge ends. Bridge sections close together share one drop. | Filament → Cooling → *Lower nozzle temperature for bridges by*; Printer → General → Cooling hardware → *lead time*, *minimum bridge time* | 0 °C (off), 6 s, 4 s |
 
 Internal bridges over sparse infill already line up with the infill below in 2.9 (`PrintObject::bridge_over_infill`), so they are unchanged.
+
+## Arc overhangs
+
+The approach was first shown in public by Steven McCulloch's arc overhang experiments: circles of growing radius
+around a point on the supported edge, printed one after the other, so each new arc lies half on the one before.
+
+**Which bridges get arcs.** When bridges are detected (`LayerRegion::process_external_surfaces`, `merge_bridges`),
+the shortest-span direction search (`detect_bridging_direction_min_span`) also reports how much of the bridge, in the
+best direction it found, still has lines ending in the air. If that is at least 30 % (by length), no direction can
+anchor the bridge at both ends, and the bridge surface is marked `Surface::arc_overhang`. A bridge between two walls
+scores 0 %, a shelf held by one wall about 100 %. Arcs need the bridging angle at 0 (automatic); a fixed angle turns
+them off, like the direction search.
+
+**How the arcs are laid out** (`src/libslic3r/Fill/FillArcOverhang.cpp`):
+
+1. The support is the slices of the layer below, near the bridge. The overhang is the bridge minus the support.
+2. A seed point is placed in the middle of the longest edge where the overhang meets the support. Circles of radius
+   *step*, 2 × *step*, … are drawn around it (*step* = half the line width) and clipped to the unfilled overhang.
+   Each arc may run half a line width into what is already filled, so its ends rest on it.
+3. Only the parts of an arc within 1.5 × *step* of the previous arc or of the filled area are kept: nothing is
+   printed over air. The circles grow until nothing is left to keep.
+4. If part of the overhang is still empty (behind a corner, say), a new seed is placed on the edge of what is filled
+   now (the support plus the arcs) and the next tree of arcs grows from there.
+5. Arcs are printed in an order where every arc comes after the arcs it rests on. Of the arcs that may go next, the
+   one closest to the nozzle goes first, so once the rings split (the two ends of a long shelf) one branch is finished
+   before the next.
+6. What the arcs don't cover (the strip over the wall, and any spot no arc could reach) gets ordinary bridge lines:
+   the part over the wall before the arcs, the rest after them.
+
+Arcs are bridge infill: they use the bridge flow, bridge speed, bridge fan speed, the fan lead and the bridge
+temperature drop. With 50 % overlap they use about twice the filament of straight bridge lines over the same area.
+
+**Printing them.** Arc overhangs need slow, well-cooled extrusion. There is no separate arc speed yet, so for a
+part with shelves, lower *Bridge speed* (Print → Speed) to about 5–10 mm/s, for example with a height range modifier
+on the shelf layers, and keep the bridge fan at 100 %. The arcs are 0.1–0.2 mm apart, so they print as one continuous
+spiral of short moves; the travel between two arcs is too short to retract.
+
+**Results on `shelf.stl`** (same profiles as below, plus `arc_overhangs = 1`; `bridging/out/arcs.ini`):
+
+| | Straight lines (`new.ini`) | Arcs |
+|---|---|---|
+| Shelf bridge (z 20.2) | 90°, out from the wall, 14.7 mm lines with one end in the air | one tree of arcs centered on the middle of the wall, out to the shelf's far corners |
+| Bridge filament on that layer | 1244 mm | 2962 mm |
+| Retractions on that layer | 1 | 2 |
+| Estimated print time | 29 min 3 s | 29 min 38 s |
+
+`hole_lid.stl` and `bridge_ladder.stl` (bridges with support on both sides) give the same G-code with the option on
+or off. On `bridge_test_plate.stl`, all four one-sided shelves and the half-disc shelf get arcs; the span ladder and
+the L-shaped lid keep straight lines.
 
 ## Recommended settings for the Voron 2.4 with CPAP
 
@@ -94,9 +144,10 @@ cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DC
 ninja
 ```
 
-Tests: `build/tests/fff_print/fff_print_tests "[Bridging],[ThermalLookahead],[PrepareInfill]"`.
+Tests: `build/tests/fff_print/fff_print_tests "[Bridging],[ThermalLookahead],[PrepareInfill],[ArcOverhangs]"`.
 
 ## Not done yet
 
-- **Arc overhangs** for flat shelves supported on one side only (concentric arcs growing out from the wall). This is a new fill generator and needs its own branch.
+- **Arc overhang speed and overlap settings.** Arcs print at the bridge speed; a separate speed (and an overlap
+  setting) would need their own extrusion role or speed override in the G-code generator.
 - **Sag-aware layer above the bridge** (Z or flow compensation from an estimated sag) and a span limit that adds a support pillar in the middle of very long bridges.

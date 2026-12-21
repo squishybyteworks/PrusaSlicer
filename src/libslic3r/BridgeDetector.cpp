@@ -388,8 +388,10 @@ BridgeDetector::unsupported_edges(double angle, Polylines* unsupported) const
     */
 }
 
-std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bridge_area, const Polygons &anchors, coord_t spacing)
+std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bridge_area, const Polygons &anchors, coord_t spacing, double *free_end_share)
 {
+    if (free_end_share != nullptr)
+        *free_end_share = 0.;
     // Penalties for a bridge line whose unsupported span ends in the air rather than on an anchor.
     // A strand anchored at one end only droops like a cantilever; one with both ends free mostly fails.
     static constexpr double one_end_free_factor  = 4.;
@@ -430,6 +432,7 @@ std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bri
 
     double best_angle = -1.;
     double best_cost  = std::numeric_limits<double>::max();
+    double best_free_share = 0.;
     // (score, length) of each unsupported span.
     std::vector<std::pair<double, double>> scores;
     for (const double angle : angles) {
@@ -471,6 +474,8 @@ std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bri
         for (const Line &l : intersection_ln(scan, area_r))
             chords[l.a.y()].emplace_back(std::min(l.a.x(), l.b.x()), std::max(l.a.x(), l.b.x()));
         scores.clear();
+        // Length of the spans with at least one end in the air.
+        double free_len = 0.;
         const coord_t eps = std::max<coord_t>(spacing / 2, SCALED_EPSILON);
         for (const Line &l : intersection_ln(scan, overhang_r)) {
             const coord_t a = std::min(l.a.x(), l.b.x());
@@ -492,6 +497,8 @@ std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bri
             } else
                 free_ends = 2;
             const double len = double(b - a);
+            if (free_ends > 0)
+                free_len += len;
             scores.emplace_back(len * (free_ends == 0 ? 1. : free_ends == 1 ? one_end_free_factor : both_ends_free_factor), len);
         }
         if (scores.empty())
@@ -518,11 +525,14 @@ std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bri
         if (cost < best_cost) {
             best_cost  = cost;
             best_angle = angle;
+            best_free_share = free_len / total_len;
         }
     }
 
     if (best_angle < 0.)
         return detect_bridging_direction(bridge_area, anchors);
+    if (free_end_share != nullptr)
+        *free_end_share = best_free_share;
     return { Vec2d(std::cos(best_angle), std::sin(best_angle)), best_cost };
 }
 

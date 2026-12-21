@@ -814,6 +814,16 @@ void PrintConfigDef::init_fff_params()
     def->mode = comAdvanced;
     def->set_default_value(new ConfigOptionPercent(100));
 
+    def = this->add("arc_overhangs", coBool);
+    def->label = L("Arc overhangs");
+    def->category = L("Infill");
+    def->tooltip = L("Fill bridges that are held on one side only (a shelf sticking out of a wall) with concentric "
+                     "arcs that grow outward from the supported edge, each arc resting half on the previous one, "
+                     "instead of straight bridge lines that end in the air. Print them slowly with the fan at full "
+                     "speed. Used only when the bridging angle is detected automatically.");
+    def->mode = comExpert;
+    def->set_default_value(new ConfigOptionBool(false));
+
     def = this->add("over_bridge_perpendicular", coBool);
     def->label = L("Cross the bridge on the next layer");
     def->category = L("Infill");

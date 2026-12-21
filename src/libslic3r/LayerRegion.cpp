@@ -317,19 +317,24 @@ Surfaces merge_bridges(
             // union_safety_offset_ex(acc)
 
             for (ExPolygon &bridge_expolygon : merged_bridges) {
-                Vec2d bridging_dir;
-                if (direction_params.min_span && direction_params.spacing > 0) {
+                Vec2d  bridging_dir;
+                double free_end_share = 0.;
+                if ((direction_params.min_span || direction_params.arc_overhangs) && direction_params.spacing > 0) {
                     // Anchors: the expansions into solid / sparse infill plus anything printed on the layer below.
                     Polygons anchors = expansions;
                     if (direction_params.lower_slices != nullptr)
                         append(anchors, to_polygons(*direction_params.lower_slices));
-                    std::tie(bridging_dir, std::ignore) = detect_bridging_direction_min_span(to_polygons(bridge_expolygon), union_(anchors), direction_params.spacing);
-                } else {
+                    std::tie(bridging_dir, std::ignore) = detect_bridging_direction_min_span(
+                        to_polygons(bridge_expolygon), union_(anchors), direction_params.spacing, &free_end_share);
+                }
+                if (! direction_params.min_span || direction_params.spacing <= 0) {
                     const Lines lines{to_lines(diff_pl(to_polylines(bridge_expolygon), expand(expansions, float(SCALED_EPSILON))))};
                     std::tie(bridging_dir, std::ignore) = detect_bridging_direction(lines, to_polygons(bridge_expolygon));
                 }
                 Surface surface{ stBottomBridge, std::move(bridge_expolygon) };
                 surface.bridge_angle = M_PI + std::atan2(bridging_dir.y(), bridging_dir.x());
+                // Even the best direction leaves many lines ending in the air: the bridge is held on one side only.
+                surface.arc_overhang = direction_params.arc_overhangs && free_end_share >= BridgeDirectionParams::arc_overhang_min_free_share;
                 result.push_back(std::move(surface));
             }
         }
@@ -527,7 +532,8 @@ void LayerRegion::process_external_surfaces(const Layer *lower_layer, const Poly
             expand_bridges_detect_orientations(m_fill_surfaces.surfaces, expansion_zones, closing_radius,
                 BridgeDirectionParams{ this->region().config().bridge_min_span_direction.value,
                                        this->bridging_flow(frInfill).scaled_spacing(),
-                                       lower_layer ? &lower_layer->lslices : nullptr });
+                                       lower_layer ? &lower_layer->lslices : nullptr,
+                                       this->region().config().arc_overhangs.value });
         BOOST_LOG_TRIVIAL(trace) << "Processing external surface, detecting bridges - done";
 #if 0
         {

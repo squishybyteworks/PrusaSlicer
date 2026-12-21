@@ -140,7 +140,10 @@ inline std::tuple<Vec2d, double> detect_bridging_direction(const Lines &floating
 // small share of the area-weighted mean to break ties. A direction with long sagging lines over a real
 // part of the bridge loses to one where all lines are moderately short.
 // Returns the unit direction of the bridge extrusions and the winning score (scaled length units).
-std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bridge_area, const Polygons &anchors, coord_t spacing);
+// If free_end_share is given, it receives the share (by length, 0 - 1) of the unsupported spans in the winning
+// direction that still end in the air: the part of the bridge that no direction can anchor at both ends,
+// such as a shelf held by one wall.
+std::tuple<Vec2d, double> detect_bridging_direction_min_span(const Polygons &bridge_area, const Polygons &anchors, coord_t spacing, double *free_end_share = nullptr);
 
 //return ideal bridge direction and unsupported bridge endpoints distance.
 inline std::tuple<Vec2d, double> detect_bridging_direction(const Polygons &to_cover, const Polygons &anchors_area)

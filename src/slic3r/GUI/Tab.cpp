@@ -1534,6 +1534,7 @@ void TabPrint::build()
         optgroup->append_single_option_line("bridge_min_span_direction");
         optgroup->append_single_option_line("bridge_density");
         optgroup->append_single_option_line("over_bridge_perpendicular");
+        optgroup->append_single_option_line("arc_overhangs");
         optgroup->append_single_option_line("only_retract_when_crossing_perimeters");
         optgroup->append_single_option_line("infill_first");
 

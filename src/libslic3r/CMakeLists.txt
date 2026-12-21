@@ -104,6 +104,8 @@ set(SLIC3R_SOURCES
     Fill/Fill3DHoneycomb.hpp
     Fill/FillAdaptive.cpp
     Fill/FillAdaptive.hpp
+    Fill/FillArcOverhang.cpp
+    Fill/FillArcOverhang.hpp
     Fill/FillBase.cpp
     Fill/FillBase.hpp
     Fill/FillConcentric.cpp

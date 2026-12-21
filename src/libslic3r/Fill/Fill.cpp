@@ -32,6 +32,7 @@
 #include "FillRectilinear.hpp"
 #include "FillLightning.hpp"
 #include "FillEnsuring.hpp"
+#include "FillArcOverhang.hpp"
 #include "libslic3r/Polygon.hpp"
 #include "libslic3r/BoundingBox.hpp"
 #include "libslic3r/ExPolygon.hpp"
@@ -73,6 +74,8 @@ struct SurfaceFillParams
     bool 			bridge;
     // Non-negative for a bridge.
     float 			bridge_angle = 0.f;
+    // Bridge held on one side only, filled with arcs growing out from the support (arc_overhangs).
+    bool            arc_overhang = false;
 
     // FillParams
     float       	density = 0.f;
@@ -117,6 +120,7 @@ struct SurfaceFillParams
 		RETURN_COMPARE_NON_EQUAL(flow.height());
 		RETURN_COMPARE_NON_EQUAL(flow.nozzle_diameter());
 		RETURN_COMPARE_NON_EQUAL_TYPED(unsigned, bridge);
+		RETURN_COMPARE_NON_EQUAL_TYPED(unsigned, arc_overhang);
 		return this->extrusion_role.lower(rhs.extrusion_role);
 	}
 
@@ -127,6 +131,7 @@ struct SurfaceFillParams
 //				this->overlap 			== rhs.overlap 			&&
 				this->angle   			== rhs.angle   			&&
 				this->bridge   			== rhs.bridge   		&&
+				this->arc_overhang		== rhs.arc_overhang		&&
 //				this->bridge_angle 		== rhs.bridge_angle		&&
 				this->density   		== rhs.density   		&&
 //				this->dont_adjust   	== rhs.dont_adjust 		&&
@@ -203,6 +208,7 @@ std::vector<SurfaceFill> group_fills(const Layer &layer)
                     }
                 }
 		        params.bridge_angle = float(surface.bridge_angle);
+		        params.arc_overhang = is_bridge && surface.surface_type == stBottomBridge && surface.arc_overhang;
 		        params.angle 		= float(Geometry::deg2rad(region_config.fill_angle.value));
 
 		        // Calculate the actual flow we'll be using for this infill.
@@ -497,6 +503,56 @@ void Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
 	}
 #endif /* SLIC3R_DEBUG_SLICE_PROCESSING */
 
+    // Arc overhangs: fill a bridge held on one side only with arcs growing out from the support
+    // (ArcOverhang::generate()), the rest of it with ordinary bridge lines. Returns false if no arc fits,
+    // then the caller fills the region the usual way.
+    auto make_arc_overhang_fill = [this](Fill &filler, Surface &surface, const Flow &flow, const ExtrusionRole role,
+                                         const FillParams &fill_params, const ExPolygon &expoly, const uint32_t region_id) -> bool {
+        const coord_t width = flow.scaled_width();
+        const ExPolygons supported = intersection_ex(this->lower_layer->lslices, expand(ExPolygons{ expoly }, float(2 * width)));
+        ArcOverhang::Params arc_params;
+        arc_params.width          = width;
+        arc_params.overlap        = 0.5;
+        arc_params.segment_length = scaled<coord_t>(0.3);
+        ArcOverhang::Result arcs = ArcOverhang::generate(expoly, supported, arc_params);
+        if (arcs.arcs.empty())
+            return false;
+
+        // Bridge lines for the rest: the part over the support goes first (the arcs start on it),
+        // pieces of the overhang no arc reached go last (they lean on the arcs).
+        Polylines before, after;
+        FillParams leftover_params = fill_params;
+        leftover_params.dont_adjust = true;
+        const auto spacing = filler.spacing;
+        for (ExPolygon &leftover : arcs.leftover) {
+            filler.spacing    = spacing;
+            surface.expolygon = std::move(leftover);
+            Polylines lines;
+            try {
+                lines = filler.fill_surface(&surface, leftover_params);
+            } catch (InfillFailedException &) {
+            }
+            for (Polyline &pl : lines) {
+                const Points pts = pl.equally_spaced_points(0.5 * pl.length());
+                const Point  mid = pts.size() > 1 ? pts[1] : pl.first_point();
+                const bool   over_support = std::any_of(supported.begin(), supported.end(), [&mid](const ExPolygon &e) { return e.contains(mid); });
+                (over_support ? before : after).emplace_back(std::move(pl));
+            }
+        }
+        const ExtrusionAttributes attributes{ role, ExtrusionFlow{ flow.mm3_per_mm(), flow.width(), flow.height() } };
+        LayerRegion &layerm = *m_regions[region_id];
+        auto *eec = new ExtrusionEntityCollection();
+        // The arcs must be printed in the order they were generated: each rests on the ones before.
+        eec->no_sort = true;
+        extrusion_entities_append_paths(eec->entities, chain_polylines(std::move(before)), attributes, false);
+        extrusion_entities_append_paths(eec->entities, std::move(arcs.arcs), attributes, false);
+        extrusion_entities_append_paths(eec->entities, chain_polylines(std::move(after)), attributes, false);
+        const auto fill_begin = uint32_t(layerm.fills().size());
+        layerm.m_fills.entities.push_back(eec);
+        insert_fills_into_islands(*this, region_id, fill_begin, uint32_t(layerm.fills().size()));
+        return true;
+    };
+
 	size_t first_object_layer_id = this->object()->get_layer(0)->id();
     for (SurfaceFill &surface_fill : surface_fills) {
         // Create the filler object.
@@ -555,6 +611,12 @@ void Layer::make_fills(FillAdaptive::Octree* adaptive_fill_octree, FillAdaptive:
         for (ExPolygon &expoly : surface_fill.expolygons) {
 			// Spacing is modified by the filler to indicate adjustments. Reset it for each expolygon.
 			f->spacing = surface_fill.params.spacing;
+            if (surface_fill.params.arc_overhang && this->lower_layer != nullptr) {
+                if (make_arc_overhang_fill(*f, surface_fill.surface, surface_fill.params.flow, surface_fill.params.extrusion_role,
+                                                 params, expoly, uint32_t(surface_fill.region_id)))
+                    continue;
+                f->spacing = surface_fill.params.spacing;
+            }
 			surface_fill.surface.expolygon = std::move(expoly);
             Polylines      polylines;
             ThickPolylines thick_polylines;
