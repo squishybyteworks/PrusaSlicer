@@ -25,8 +25,9 @@ around a point on the supported edge, printed one after the other, so each new a
 the shortest-span direction search (`detect_bridging_direction_min_span`) also reports how much of the bridge, in the
 best direction it found, still has lines ending in the air. If that is at least 30 % (by length), no direction can
 anchor the bridge at both ends, and the bridge surface is marked `Surface::arc_overhang`. A bridge between two walls
-scores 0 %, a shelf held by one wall about 100 %. Arcs need the bridging angle at 0 (automatic); a fixed angle turns
-them off, like the direction search.
+scores 0 %, a shelf held by one wall about 100 %. This works with a fixed bridging angle too (the "Extreme
+Overhangs" preset uses 135°): the bridge is still checked for one-sided support, and the fixed angle is only used for
+the straight lines around the arcs.
 
 **How the arcs are laid out** (`src/libslic3r/Fill/FillArcOverhang.cpp`):
 

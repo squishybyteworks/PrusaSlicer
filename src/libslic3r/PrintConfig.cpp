@@ -820,7 +820,8 @@ void PrintConfigDef::init_fff_params()
     def->tooltip = L("Fill bridges that are held on one side only (a shelf sticking out of a wall) with concentric "
                      "arcs that grow outward from the supported edge, each arc resting half on the previous one, "
                      "instead of straight bridge lines that end in the air. Print them slowly with the fan at full "
-                     "speed. Used only when the bridging angle is detected automatically.");
+                     "speed. With a fixed bridging angle, the angle is used for the straight bridge lines "
+                     "around the arcs.");
     def->mode = comExpert;
     def->set_default_value(new ConfigOptionBool(false));
 

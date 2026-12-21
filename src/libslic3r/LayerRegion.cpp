@@ -534,6 +534,17 @@ void LayerRegion::process_external_surfaces(const Layer *lower_layer, const Poly
                                        this->bridging_flow(frInfill).scaled_spacing(),
                                        lower_layer ? &lower_layer->lslices : nullptr,
                                        this->region().config().arc_overhangs.value });
+        if (custom_angle > 0 && this->region().config().arc_overhangs.value && lower_layer != nullptr) {
+            // A fixed bridging angle doesn't stop the arcs: a bridge held on one side only still gets them,
+            // and the fixed angle is used for the straight lines around them.
+            const coord_t  spacing = this->bridging_flow(frInfill).scaled_spacing();
+            const Polygons anchors = to_polygons(lower_layer->lslices);
+            for (Surface &surface : bridges.surfaces) {
+                double free_end_share = 0.;
+                detect_bridging_direction_min_span(to_polygons(surface.expolygon), anchors, spacing, &free_end_share);
+                surface.arc_overhang = free_end_share >= BridgeDirectionParams::arc_overhang_min_free_share;
+            }
+        }
         BOOST_LOG_TRIVIAL(trace) << "Processing external surface, detecting bridges - done";
 #if 0
         {

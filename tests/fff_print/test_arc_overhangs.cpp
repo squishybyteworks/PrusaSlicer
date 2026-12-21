@@ -120,7 +120,7 @@ TEST_CASE("Arc overhangs in a sliced shelf", "[ArcOverhangs]")
     shelf.translate(3.f, 0.f, 20.f);
     wall.merge(shelf);
 
-    auto bridge_layer_fills = [&wall](bool arc_overhangs, size_t &marked_surfaces, size_t &arc_collections) {
+    auto bridge_layer_fills = [&wall](bool arc_overhangs, size_t &marked_surfaces, size_t &arc_collections, double bridge_angle = 0.) {
         Print print;
         Test::init_and_process_print({ wall }, print, {
             { "arc_overhangs",      arc_overhangs ? "1" : "0" },
@@ -128,7 +128,7 @@ TEST_CASE("Arc overhangs in a sliced shelf", "[ArcOverhangs]")
             { "first_layer_height", 0.2 },
             { "perimeters",         2 },
             { "fill_density",       "20%" },
-            { "bridge_angle",       0 },
+            { "bridge_angle",       bridge_angle },
         });
         marked_surfaces = 0;
         arc_collections = 0;
@@ -152,9 +152,60 @@ TEST_CASE("Arc overhangs in a sliced shelf", "[ArcOverhangs]")
         REQUIRE(marked >= 1);
         REQUIRE(arcs >= 1);
     }
+    SECTION("option on, fixed bridging angle") {
+        bridge_layer_fills(true, marked, arcs, 135.);
+        INFO("marked " << marked << " arc collections " << arcs);
+        REQUIRE(marked >= 1);
+        REQUIRE(arcs >= 1);
+    }
     SECTION("option off") {
         bridge_layer_fills(false, marked, arcs);
         REQUIRE(marked == 0);
         REQUIRE(arcs == 0);
     }
+}
+
+TEST_CASE("Turning arc overhangs on re-slices an already sliced print", "[ArcOverhangs]")
+{
+    // The GUI keeps the sliced print and only invalidates the steps a changed option affects.
+    TriangleMesh wall(its_make_cube(5., 30., 20.));
+    TriangleMesh shelf(its_make_cube(17., 30., 3.));
+    shelf.translate(3.f, 0.f, 20.f);
+    wall.merge(shelf);
+
+    auto count_arc_collections = [](const Print &print) {
+        size_t n = 0;
+        for (const Layer *layer : print.objects().front()->layers())
+            for (const LayerRegion *layerm : layer->regions())
+                for (const ExtrusionEntity *ee : layerm->fills())
+                    if (auto *eec = dynamic_cast<const ExtrusionEntityCollection *>(ee);
+                        eec != nullptr && eec->no_sort && eec->entities.size() > 20 &&
+                        eec->entities.front()->role() == ExtrusionRole::BridgeInfill)
+                        ++ n;
+        return n;
+    };
+
+    DynamicPrintConfig config = DynamicPrintConfig::full_print_config();
+    config.set_deserialize_strict({
+        { "arc_overhangs",      "0" },
+        { "layer_height",       0.2 },
+        { "first_layer_height", 0.2 },
+        { "perimeters",         2 },
+        { "fill_density",       "20%" },
+    });
+    Print print;
+    Model model;
+    Test::init_print({ wall }, print, model, config);
+    print.process();
+    REQUIRE(count_arc_collections(print) == 0);
+
+    config.set_deserialize_strict({ { "arc_overhangs", "1" } });
+    print.apply(model, config);
+    print.process();
+    REQUIRE(count_arc_collections(print) >= 1);
+
+    config.set_deserialize_strict({ { "arc_overhangs", "0" } });
+    print.apply(model, config);
+    print.process();
+    REQUIRE(count_arc_collections(print) == 0);
 }
