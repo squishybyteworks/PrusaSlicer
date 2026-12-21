@@ -265,19 +265,18 @@ void ThermalLookahead::process_line(std::string_view line)
         }
     }
 
-    m_lines.push_back({ std::string(line), m_time, duration, kind });
+    double fan = 0.;
+    if (kind == Kind::Fan && (command_of(code) == "M107" || ! word_value(code, 'S', fan)))
+        fan = 0.;
+    m_lines.push_back({ std::string(line), m_time, duration, kind, fan });
     m_time += duration;
     if (m_in_bridge && extruding)
         m_bridge_time += duration;
 
     if (kind == Kind::Fan) {
-        double v = 0.;
-        const bool off = command_of(code) == "M107" || ! word_value(code, 'S', v);
-        if (off)
-            v = 0.;
-        if (v > m_fan + 0.5 && m_fan_lead > 0.)
+        if (fan > m_fan + 0.5 && m_fan_lead > 0.)
             lead_fan_command();
-        m_fan = v;
+        m_fan = fan;
     }
 }
 
@@ -301,7 +300,43 @@ ThermalLookahead::LineIt ThermalLookahead::lead_position(LineIt it, double lead,
 void ThermalLookahead::lead_fan_command()
 {
     LineIt cmd = std::prev(m_lines.end());
-    LineIt pos = lead_position(cmd, m_fan_lead, Kind::Fan);
+    // Walk back by the spin-up time. Lower fan commands on the way (short dips, e.g. from dynamic overhang
+    // fan speeds) are dropped: a slow blower can't follow them, and keeping them would cut the spin-up short.
+    // Stop at a command that runs the fan at least as fast, a barrier, or the start of the buffer.
+    LineIt pos = cmd;
+    double acc = 0.;
+    while (pos != m_lines.begin()) {
+        LineIt prev = std::prev(pos);
+        if (prev->kind == Kind::Barrier)
+            break;
+        if (prev->kind == Kind::Fan) {
+            if (prev->fan + 0.5 >= cmd->fan)
+                break;
+            m_lines.erase(prev);
+            continue;
+        }
+        acc += prev->duration;
+        pos = prev;
+        if (acc >= m_fan_lead - 1e-6)
+            break;
+    }
+    // With the dips gone, compare with the fan command now in effect at the new place.
+    for (LineIt it = pos; it != m_lines.begin();) {
+        -- it;
+        if (it->kind == Kind::Barrier)
+            break;
+        if (it->kind == Kind::Fan) {
+            if (std::abs(it->fan - cmd->fan) < 0.5) {
+                // Same speed already: the command is redundant.
+                m_lines.erase(cmd);
+                return;
+            }
+            if (it->fan > cmd->fan)
+                // Not an increase any more (it followed a dip that was dropped): leave it where it was.
+                return;
+            break;
+        }
+    }
     if (pos == cmd)
         return;
     Line line = std::move(*cmd);
@@ -309,7 +344,22 @@ void ThermalLookahead::lead_fan_command()
     line.t_start = pos->t_start;
     if (m_comments)
         line.text += " ; spin-up lead";
-    m_lines.insert(pos, std::move(line));
+    LineIt inserted = m_lines.insert(pos, std::move(line));
+    // Fan commands left with no printing time between them and this one never take effect (dynamic overhang
+    // fan speeds produce many): drop them, keeping only the last one.
+    while (inserted != m_lines.begin()) {
+        LineIt prev = std::prev(inserted);
+        if (prev->duration > 0. || prev->kind == Kind::Barrier || prev->kind == Kind::Temperature)
+            break;
+        if (prev->kind == Kind::Fan) {
+            if (m_last_restore && prev == *m_last_restore)
+                break;
+            m_lines.erase(prev);
+        } else {
+            // Comments and other zero-time lines: look past them.
+            inserted = prev;
+        }
+    }
 }
 
 std::string ThermalLookahead::make_temperature_command(int temperature) const

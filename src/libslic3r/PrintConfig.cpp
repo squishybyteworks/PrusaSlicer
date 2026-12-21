@@ -1309,8 +1309,9 @@ void PrintConfigDef::init_fff_params()
     def->label = L("Fan spin-up lead time");
     def->tooltip = L("Time the part cooling fan needs to reach a higher speed. Every fan speed increase is moved "
                      "this many seconds earlier in the G-code (by estimated print time), so the air is already "
-                     "flowing when a bridge or overhang starts. Radial blowers need about 0.5 - 1 s; CPAP blowers "
-                     "1.5 - 3 s. Set to zero to disable.");
+                     "flowing when a bridge or overhang starts. Short dips in fan speed that the blower could not "
+                     "follow anyway (shorter than this time, e.g. from dynamic overhang fan speeds) are dropped. "
+                     "Radial blowers need about 0.5 - 1 s; CPAP blowers 1.5 - 3 s. Set to zero to disable.");
     def->sidetext = L("s");
     def->min = 0;
     def->max = 10;

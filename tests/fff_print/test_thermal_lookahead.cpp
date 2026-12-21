@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -79,7 +80,7 @@ TEST_CASE("Fan spin-up lead", "[ThermalLookahead]")
     CHECK(lines.size() == 1 + 3 + 110);
 }
 
-TEST_CASE("Fan spin-up lead does not cross another fan command", "[ThermalLookahead]")
+TEST_CASE("Fan spin-up lead absorbs short dips", "[ThermalLookahead]")
 {
     PrintConfig config = make_config();
     config.fan_spinup_time.value = 3.;
@@ -88,11 +89,58 @@ TEST_CASE("Fan spin-up lead does not cross another fan command", "[ThermalLookah
     double x = 0.;
     std::string layer = "G1 F6000\n" + moves(50, x, true) + "M106 S200\n" + moves(10, x, true) + "M106 S50\n" + moves(5, x, true) + "M106 S200\n" + moves(10, x, true);
     std::vector<std::string> lines = split_lines(filter.process_layer(std::move(layer)) + filter.flush());
-    const size_t low  = index_of(lines, "M106 S50");
-    const size_t high = index_of(lines, "M106 S200", low);
-    REQUIRE(low != std::string::npos);
-    // The second increase wanted 3 s of lead but stops right after the decrease before it.
-    CHECK(high == low + 1);
+    // The second increase wanted 3 s of lead. The dip to S50 lasted 0.5 s, too short for the blower to follow:
+    // it is dropped, the second S200 is then redundant, and the fan simply stays at S200.
+    CHECK(index_of(lines, "M106 S50") == std::string::npos);
+    const size_t first = index_of(lines, "M106 S200");
+    REQUIRE(first != std::string::npos);
+    CHECK(index_of(lines, "M106", first + 1) == std::string::npos);
+    CHECK(lines.size() == 1 + 75 + 1);
+}
+
+TEST_CASE("Fan spin-up lead stops at a faster fan command", "[ThermalLookahead]")
+{
+    PrintConfig config = make_config();
+    config.fan_spinup_time.value = 3.;
+    ThermalLookahead filter(config, 0);
+
+    double x = 0.;
+    std::string layer = "G1 F6000\nM106 S255\n" + moves(50, x, true) + "M106 S50\n" + moves(5, x, true) + "M106 S200\n" + moves(10, x, true);
+    std::vector<std::string> lines = split_lines(filter.process_layer(std::move(layer)) + filter.flush());
+    // The 0.5 s dip to S50 is dropped. The fan then stays at S255, so S200 is a slow-down, not a spin-up:
+    // it stays where the cooling buffer put it.
+    const size_t s255 = index_of(lines, "M106 S255");
+    const size_t s200 = index_of(lines, "M106 S200");
+    REQUIRE(s255 != std::string::npos);
+    REQUIRE(s200 != std::string::npos);
+    CHECK(s255 < s200);
+    CHECK(index_of(lines, "M106 S50") == std::string::npos);
+    CHECK(lines[s200 - 1].rfind("G1 X550.", 0) == 0);
+}
+
+TEST_CASE("Dynamic fan speed steps keep rising order", "[ThermalLookahead]")
+{
+    PrintConfig config = make_config();
+    config.fan_spinup_time.value = 2.;
+    ThermalLookahead filter(config, 0);
+
+    double x = 0.;
+    // Dynamic overhang fan speeds: down, then up in steps a few millimetres apart.
+    std::string layer = "G1 F6000\nM106 S100\n" + moves(30, x, true) + "M106 S76\n" + moves(1, x, true) +
+        "M106 S89\n" + moves(1, x, true) + "M106 S109\n" + moves(1, x, true) + "M106 S114\n" + moves(30, x, true);
+    std::vector<std::string> lines = split_lines(filter.process_layer(std::move(layer)) + filter.flush());
+    CHECK(index_of(lines, "M106 S76") == std::string::npos);
+    std::vector<double> values;
+    for (const std::string &l : lines)
+        if (l.rfind("M106 S", 0) == 0)
+            values.push_back(std::stod(l.substr(6)));
+    REQUIRE(! values.empty());
+    CHECK(std::is_sorted(values.begin(), values.end()));
+    CHECK(values.back() == 114.);
+    // S114 was after move 33; 2 s (20 moves) earlier is after move 13.
+    const size_t s114 = index_of(lines, "M106 S114");
+    REQUIRE(s114 != std::string::npos);
+    CHECK(lines[s114 - 1].rfind("G1 X130.", 0) == 0);
 }
 
 TEST_CASE("Bridge temperature drop", "[ThermalLookahead]")

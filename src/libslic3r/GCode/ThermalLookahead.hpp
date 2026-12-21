@@ -53,6 +53,8 @@ private:
         double      t_start  { 0. };
         double      duration { 0. };
         Kind        kind     { Kind::Other };
+        // Fan value 0-255 of a Kind::Fan line.
+        double      fan      { 0. };
     };
     using LineIt = std::list<Line>::iterator;
 

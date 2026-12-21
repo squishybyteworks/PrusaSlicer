@@ -10,7 +10,7 @@ Tuned for a Voron 2.4 R2 350 on Klipper with a CPAP part cooler, printing PETG a
 | **Bridge direction by worst span.** Tests many directions and picks the one whose worst unsupported span is shortest. A line that ends in the air instead of on a supported wall or anchor counts 4× (one free end) or 12× (both). The stock code picks the axis of least spread, or the direction with the fewest floating edges, which often gives diagonal or long lines in L-shaped or irregular holes. | Print → Infill → Advanced → *Bridge direction by shortest span* | on |
 | **Bridge density.** The first bridge layer over air can leave a small gap between strands, so they cool faster and don't merge into one sagging sheet. The next layer closes the gaps. | Print → Infill → Advanced → *Bridge density* | 100 % (off) |
 | **Cross the bridge on the next layer.** The solid layer printed on top of a bridge runs at 90° to the bridge strands, so each line rests on many strands instead of falling into the gaps between them. | Print → Infill → Advanced → *Cross the bridge on the next layer* | on |
-| **Fan spin-up lead.** Every fan speed **increase** is moved earlier in the G-code by the blower's spin-up time (estimated from print time), so the air is already flowing when the bridge or overhang starts. A command never moves past another fan command, a tool change, a wait or custom G-code. Decreases stay where they are. | Printer → General → Cooling hardware → *Fan spin-up lead time* | 0 s (off) |
+| **Fan spin-up lead.** Every fan speed **increase** is moved earlier in the G-code by the blower's spin-up time (estimated from print time), so the air is already flowing when the bridge or overhang starts. Dips shorter than the spin-up time (dynamic overhang fan speeds make many) are dropped, since the blower can't follow them and they would cut the spin-up short. Nothing moves past a faster fan command, a tool change, a wait or custom G-code. Decreases stay where they are. | Printer → General → Cooling hardware → *Fan spin-up lead time* | 0 s (off) |
 | **Bridge temperature drop.** For bridge sections that take at least *Minimum bridge time* to print, the nozzle target is lowered *drop* °C a few seconds ahead (*lead time*) and restored when the bridge ends. Bridge sections close together share one drop. | Filament → Cooling → *Lower nozzle temperature for bridges by*; Printer → General → Cooling hardware → *lead time*, *minimum bridge time* | 0 °C (off), 6 s, 4 s |
 
 Internal bridges over sparse infill already line up with the infill below in 2.9 (`PrintObject::bridge_over_infill`), so they are unchanged.
@@ -39,10 +39,25 @@ Filament presets:
 `python3 bridging/make_test_models.py` writes `bridging/models/`:
 
 - `bridge_ladder.stl`: 10, 20, 40 and 60 mm bridges on one base. Compare sag under each deck.
-- `hole_lid.stl`: a lid over an L-shaped cavity. Checks the direction search (lines should cross the 12 mm arms, not run diagonally).
+- `hole_lid.stl`: a lid over an L-shaped cavity with 12 mm wide arms. Diagonal lines are best here: they stay under 12 × √2 ≈ 17 mm in both arms, while lines along either arm get 35–55 mm long in the other.
 - `shelf.stl`: a 15 mm shelf held by one wall only. Lines should run out from the wall.
 
-Slice them with this build and with stock 2.9 to compare (bridge direction shows in the preview as the Bridge infill lines).
+`python3 bridging/compare.py a.gcode b.gcode` prints, for every layer with bridge infill, the bridge direction, the longest bridge line, the direction of the solid layer above, how long the fan has been at bridge speed when the bridge starts, and the M104 changes.
+
+### Results (Voron 2.4 350 profile, 0.2 mm V2 print profile, PETG @VORON)
+
+Stock settings (`bridge_min_span_direction = 0`, `over_bridge_perpendicular = 0`, no lead) vs. the recommended ones above, same build:
+
+| Model, layer | Stock | New |
+|---|---|---|
+| hole_lid, lid bridge (z 15.2) | 70°, longest line 39.5 mm | 45°, longest line 19.9 mm |
+| shelf, shelf bridge (z 20.2) | 0°, along the wall: 38.4 mm lines, both ends in the air | 90°, out from the wall: 14.7 mm lines |
+| bridge_ladder, decks (z 12.2) | 0°, layer above at 135° | 0°, layer above at 90°; 17 % less bridge filament (90 % density) |
+| Fan at bridge speed when a bridge starts | 0 s (command at the bridge start) | 2.2–9.9 s ahead |
+| Nozzle during long bridges | 270 °C | 260 °C, set 6 s ahead, 270 °C after |
+| Fan commands in the ladder G-code | 248 | 89 |
+
+Estimated print time is unchanged (within 5 s).
 
 ## Building on macOS (Apple silicon)
 
